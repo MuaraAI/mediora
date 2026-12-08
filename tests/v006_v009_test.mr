@@ -52,4 +52,6 @@ test "v0.0.9 social url matchers" {
     assert(is_dailymotion_url("https://www.dailymotion.com/video/x8abcde"))
     assert(is_tiktok_url("https://www.tiktok.com/@user/video/123"))
     assert(is_twitter_url("https://x.com/user/status/123"))
+    assert(is_threads_url("https://www.threads.com/@user/post/DgnIpAJI9zO"))
+    assert(is_instagram_url("https://www.instagram.com/reel/DfhesKghGJd/"))
 }

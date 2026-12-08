@@ -33,6 +33,7 @@ Measured with [`compare/bench.py`](compare/bench.py) on Linux x86_64:
 | **YouTube** (`f=140` m4a) | **6,403 ms** | 12,084 ms | **1.89x faster** | **30.21 MB** | 79.73 MB (**2.64x** smaller) |
 | **TikTok** (`video/mp4`) | **5,766 ms** | 8,209 ms | **1.42x faster** | **15.82 MB** | 76.71 MB (**4.85x** smaller) |
 | **Instagram** (`Reel mp4`) | **4,765 ms** | 13,810 ms | **2.90x faster** | **20.66 MB** | 76.67 MB (**3.71x** smaller) |
+| **X / Twitter** (`2942x2076 mp4`) | **7,920 ms** | 10,421 ms | **1.32x faster** | **30.53 MB** | 76.20 MB (**2.50x** smaller) |
 
 ## Supported Platforms & Features
 
@@ -40,7 +41,9 @@ Measured with [`compare/bench.py`](compare/bench.py) on Linux x86_64:
   - **YouTube**: Watch, Shorts, Embed, Live (`VISIONOS` + `ANDROID_VR` + webpage fallback), captions/subtitles, thumbnails, parallel chunked `&range=` download.
   - **TikTok**: Native SHA-256 PoW challenge solver (`sha256_bytes`), `tt_chain_token` cookie handling, direct MP4 extraction.
   - **Instagram**: Reels & Posts (`video_versions` / `video_url` extraction).
-  - **Social & Video Sites**: Vimeo, Reddit, Dailymotion, Twitter/X, SoundCloud, Twitch.
+  - **X / Twitter**: Direct MP4 + HLS extraction with resolution parsing (`video.twimg.com`).
+  - **Threads**: Native `threads.com` / `threads.net` post video extraction (`video_versions`).
+  - **Social & Video Sites**: Vimeo, Reddit, Dailymotion, SoundCloud, Twitch.
   - **Generic Extractor**: Direct media URLs (`.mp4`, `.webm`, `.mkv`, `.m4a`, `.mp3`, `.opus`, `.flac`, `.wav`, `.m3u8`, `.mpd`), HTML5 `<video>`/`<audio>`/`<source>`, OpenGraph `og:video`, JSON-LD `contentUrl`.
 - **Core Engine Features**:
   - `yt-dlp`-compatible CLI (`-f`, `-o`, `-S`, `-F`, `-j`, `-x`, `--audio-format`, `--merge-output-format`, `-N`, `--proxy`, `--cookies`, `--download-archive`, `-a`).

@@ -169,8 +169,12 @@ fn extract_generic_from_html(html: str, page_url: str) -> VideoInfo {
     }
 
     // 4. Inline m3u8 / mpd / mp4 links in scripts
-    let inline_streams = regex.find_all("https?://[^\"'\\s<>]+\\.(?:m3u8|mpd|mp4)(?:\\?[^\"'\\s<>]*)?", html)
-    for u in inline_streams {
+    let inline_streams = regex.find_all("https?://[^\"'\\s<>\\\\]+\\.(?:m3u8|mpd|mp4)(?:\\?[^\"'\\s<>\\\\]*)?", html)
+    for raw_u in inline_streams {
+        var u = raw_u
+        while str.ends_with(u, "\\") {
+            u = str.slice(u, 0, len(u) - 1)
+        }
         if !seen.has(u) {
             seen[u] = true
             var ext = guess_ext_from_url(u)

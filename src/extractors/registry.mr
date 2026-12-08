@@ -11,8 +11,8 @@ fn extract_info_for_url(url: str, opts: Options, cookies: list[CookieEntry]) -> 
         return extract_youtube(url, opts, cookies)
     }
     if is_vimeo_url(url) || is_reddit_url(url) || is_dailymotion_url(url) ||
-       is_instagram_url(url) || is_tiktok_url(url) || is_twitter_url(url) ||
-       is_soundcloud_url(url) || is_twitch_url(url) {
+       is_instagram_url(url) || is_tiktok_url(url) || is_threads_url(url) ||
+       is_twitter_url(url) || is_soundcloud_url(url) || is_twitch_url(url) {
         return extract_social(url, opts, cookies)
     }
     return extract_generic(url, opts, cookies)

@@ -33,6 +33,7 @@ Diukur menggunakan [`compare/bench.py`](compare/bench.py) pada Linux x86_64:
 | **YouTube** (`f=140` m4a) | **6.403 ms** | 12.084 ms | **1.89x lebih cepat** | **30,21 MB** | 79,73 MB (**2.64x** lebih hemat) |
 | **TikTok** (`video/mp4`) | **5.766 ms** | 8.209 ms | **1.42x lebih cepat** | **15,82 MB** | 76,71 MB (**4.85x** lebih hemat) |
 | **Instagram** (`Reel mp4`) | **4.765 ms** | 13.810 ms | **2.90x lebih cepat** | **20,66 MB** | 76,67 MB (**3.71x** lebih hemat) |
+| **X / Twitter** (`2942x2076 mp4`) | **7.920 ms** | 10.421 ms | **1.32x lebih cepat** | **30,53 MB** | 76,20 MB (**2.50x** lebih hemat) |
 
 ## Platform & Fitur yang Didukung
 
@@ -40,7 +41,9 @@ Diukur menggunakan [`compare/bench.py`](compare/bench.py) pada Linux x86_64:
   - **YouTube**: Watch, Shorts, Embed, Live (`VISIONOS` + `ANDROID_VR` + fallback webpage), subtitle/caption, thumbnail, unduhan paralel `&range=`.
   - **TikTok**: Solver challenge SHA-256 PoW native (`sha256_bytes`), cookie `tt_chain_token`, ekstraksi MP4 langsung.
   - **Instagram**: Reels & Posts (ekstraksi `video_versions` / `video_url`).
-  - **Situs Sosial & Video**: Vimeo, Reddit, Dailymotion, Twitter/X, SoundCloud, Twitch.
+  - **X / Twitter**: Ekstraksi MP4 + HLS langsung dengan parsing resolusi (`video.twimg.com`).
+  - **Threads**: Ekstraksi video post `threads.com` / `threads.net` (`video_versions`).
+  - **Situs Sosial & Video**: Vimeo, Reddit, Dailymotion, SoundCloud, Twitch.
   - **Generic Extractor**: URL media langsung (`.mp4`, `.webm`, `.mkv`, `.m4a`, `.mp3`, `.opus`, `.flac`, `.wav`, `.m3u8`, `.mpd`), HTML5 `<video>`/`<audio>`/`<source>`, OpenGraph `og:video`, JSON-LD `contentUrl`.
 - **Fitur Mesin Inti**:
   - CLI kompatibel `yt-dlp` (`-f`, `-o`, `-S`, `-F`, `-j`, `-x`, `--audio-format`, `--merge-output-format`, `-N`, `--proxy`, `--cookies`, `--download-archive`, `-a`).
