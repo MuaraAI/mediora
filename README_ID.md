@@ -26,6 +26,29 @@ Diukur menggunakan [`compare/bench.py`](compare/bench.py) pada Linux x86_64:
 | Ekstrak HTML Lokal + `-F` | **3.76 ms** | 3020.34 ms | **804.2x lebih cepat** |
 | Unduh HTTP 10MB (`-q`) | **39.81 ms** | 3104.97 ms | **78.0x lebih cepat** |
 
+### Unduhan Platform Nyata (Waktu + Peak RAM)
+
+| Platform | Waktu Mediora | Waktu `yt-dlp` | Speedup | RAM Mediora | RAM `yt-dlp` |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| **YouTube** (`f=140` m4a) | **6.403 ms** | 12.084 ms | **1.89x lebih cepat** | **30,21 MB** | 79,73 MB (**2.64x** lebih hemat) |
+| **TikTok** (`video/mp4`) | **5.766 ms** | 8.209 ms | **1.42x lebih cepat** | **15,82 MB** | 76,71 MB (**4.85x** lebih hemat) |
+| **Instagram** (`Reel mp4`) | **4.765 ms** | 13.810 ms | **2.90x lebih cepat** | **20,66 MB** | 76,67 MB (**3.71x** lebih hemat) |
+
+## Platform & Fitur yang Didukung
+
+- **Media & Platform yang Didukung**:
+  - **YouTube**: Watch, Shorts, Embed, Live (`VISIONOS` + `ANDROID_VR` + fallback webpage), subtitle/caption, thumbnail, unduhan paralel `&range=`.
+  - **TikTok**: Solver challenge SHA-256 PoW native (`sha256_bytes`), cookie `tt_chain_token`, ekstraksi MP4 langsung.
+  - **Instagram**: Reels & Posts (ekstraksi `video_versions` / `video_url`).
+  - **Situs Sosial & Video**: Vimeo, Reddit, Dailymotion, Twitter/X, SoundCloud, Twitch.
+  - **Generic Extractor**: URL media langsung (`.mp4`, `.webm`, `.mkv`, `.m4a`, `.mp3`, `.opus`, `.flac`, `.wav`, `.m3u8`, `.mpd`), HTML5 `<video>`/`<audio>`/`<source>`, OpenGraph `og:video`, JSON-LD `contentUrl`.
+- **Fitur Mesin Inti**:
+  - CLI kompatibel `yt-dlp` (`-f`, `-o`, `-S`, `-F`, `-j`, `-x`, `--audio-format`, `--merge-output-format`, `-N`, `--proxy`, `--cookies`, `--download-archive`, `-a`).
+  - Selector format (`bv*+ba/b`, `[height<=1080]`, `[ext=mp4]`) & sorting kualitas.
+  - Output template (`%(title)s [%(id)s].%(ext)s`, `%(a|b)s`, `--restrict-filenames`).
+  - HLS (`m3u8` master/media + AES-128 CBC) & DASH (`mpd`) dengan worker pool OS-thread `spawn`/`join`.
+  - Post-processing `ffmpeg` (muxing video+audio, ekstrak audio `-x` ke `mp3`/`m4a`/`opus`/`flac`/`wav`/`aac`, embed metadata).
+
 ## Instalasi & Unduh
 
 ### Opsi A: Installer Satu Baris (`curl` / PowerShell)

@@ -7,25 +7,35 @@ fn is_ascii_alnum(b: i64) -> bool {
 }
 
 fn sanitize_filename(name: str, restrict: bool) -> str {
+    if !restrict {
+        var s = name
+        s = str.replace(s, "/", "_")
+        s = str.replace(s, "\\", "_")
+        s = str.replace(s, ":", "_")
+        s = str.replace(s, "*", "_")
+        s = str.replace(s, "?", "_")
+        s = str.replace(s, "\"", "_")
+        s = str.replace(s, "<", "_")
+        s = str.replace(s, ">", "_")
+        s = str.replace(s, "|", "_")
+        s = str.replace(s, "\n", "_")
+        s = str.replace(s, "\r", "_")
+        s = str.replace(s, "\t", "_")
+        s = str.trim(s)
+        if len(s) == 0 {
+            return "video"
+        }
+        return s
+    }
+
     var out: list[str] = []
     let n = len(name)
     for i in 0..n {
         let b = str.byte_at(name, i)
-        if restrict {
-            if is_ascii_alnum(b) || b == 45 || b == 46 || b == 95 {
-                out.push(str.from_byte(b))
-            } else if b == 32 {
-                out.push("_")
-            }
-        } else {
-            // Replace characters unsafe on POSIX/Windows filesystems: / \ : * ? " < > | \0
-            if b == 47 || b == 92 || b == 58 || b == 42 || b == 63 || b == 34 || b == 60 || b == 62 || b == 124 || b == 0 {
-                out.push("_")
-            } else if b < 32 {
-                out.push("_")
-            } else {
-                out.push(str.from_byte(b))
-            }
+        if is_ascii_alnum(b) || b == 45 || b == 46 || b == 95 {
+            out.push(str.from_byte(b))
+        } else if b == 32 {
+            out.push("_")
         }
     }
     var joined = str.trim(str.join(out, ""))

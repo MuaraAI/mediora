@@ -26,6 +26,29 @@ Measured with [`compare/bench.py`](compare/bench.py) on Linux x86_64:
 | Local HTML Extract + `-F` | **3.76 ms** | 3020.34 ms | **804.2x faster** |
 | 10MB HTTP Download (`-q`) | **39.81 ms** | 3104.97 ms | **78.0x faster** |
 
+### Real-World Platform Downloads (Latency + Peak RAM)
+
+| Platform | Mediora Time | `yt-dlp` Time | Speedup | Mediora RAM | `yt-dlp` RAM |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| **YouTube** (`f=140` m4a) | **6,403 ms** | 12,084 ms | **1.89x faster** | **30.21 MB** | 79.73 MB (**2.64x** smaller) |
+| **TikTok** (`video/mp4`) | **5,766 ms** | 8,209 ms | **1.42x faster** | **15.82 MB** | 76.71 MB (**4.85x** smaller) |
+| **Instagram** (`Reel mp4`) | **4,765 ms** | 13,810 ms | **2.90x faster** | **20.66 MB** | 76.67 MB (**3.71x** smaller) |
+
+## Supported Platforms & Features
+
+- **Supported Media & Platforms**:
+  - **YouTube**: Watch, Shorts, Embed, Live (`VISIONOS` + `ANDROID_VR` + webpage fallback), captions/subtitles, thumbnails, parallel chunked `&range=` download.
+  - **TikTok**: Native SHA-256 PoW challenge solver (`sha256_bytes`), `tt_chain_token` cookie handling, direct MP4 extraction.
+  - **Instagram**: Reels & Posts (`video_versions` / `video_url` extraction).
+  - **Social & Video Sites**: Vimeo, Reddit, Dailymotion, Twitter/X, SoundCloud, Twitch.
+  - **Generic Extractor**: Direct media URLs (`.mp4`, `.webm`, `.mkv`, `.m4a`, `.mp3`, `.opus`, `.flac`, `.wav`, `.m3u8`, `.mpd`), HTML5 `<video>`/`<audio>`/`<source>`, OpenGraph `og:video`, JSON-LD `contentUrl`.
+- **Core Engine Features**:
+  - `yt-dlp`-compatible CLI (`-f`, `-o`, `-S`, `-F`, `-j`, `-x`, `--audio-format`, `--merge-output-format`, `-N`, `--proxy`, `--cookies`, `--download-archive`, `-a`).
+  - Format selector (`bv*+ba/b`, `[height<=1080]`, `[ext=mp4]`) & quality sorting.
+  - Output templates (`%(title)s [%(id)s].%(ext)s`, `%(a|b)s`, `--restrict-filenames`).
+  - HLS (`m3u8` master/media + AES-128 CBC) & DASH (`mpd`) with `spawn`/`join` OS-thread worker pools.
+  - `ffmpeg` post-processing (video+audio muxing, `-x` audio extraction to `mp3`/`m4a`/`opus`/`flac`/`wav`/`aac`, metadata embedding).
+
 ## Installation & Download
 
 ### Option A: One-Line Installer (`curl` / PowerShell)

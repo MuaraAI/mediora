@@ -645,6 +645,39 @@ fn download_googlevideo_chunked(url: str, filesize: i64, dest_path: str, opts: O
     }
 }
 
+fn download_with_headers(fmt: Format, dest_path: str, opts: Options) -> DownloadResult {
+    let t0 = time.now_ms()
+    var cargs: list[str] = ["-fsSL", "--connect-timeout", "15", "--max-time", "120"]
+    if len(opts.proxy) > 0 {
+        cargs.push("--proxy")
+        cargs.push(opts.proxy)
+    }
+    if len(opts.user_agent) > 0 {
+        cargs.push("-A")
+        cargs.push(opts.user_agent)
+    }
+    for k in fmt.http_headers.keys() {
+        cargs.push("-H")
+        cargs.push(k + ": " + fmt.http_headers[k])
+    }
+    cargs.push("-o")
+    cargs.push(dest_path)
+    cargs.push(fmt.url)
+    let cres = proc.run("curl", cargs)
+    if cres.status == 0 && fs.exists(dest_path) {
+        return DownloadResult {
+            success: true,
+            id: "",
+            title: "",
+            filepath: dest_path,
+            bytes_downloaded: fs.file_size(dest_path),
+            elapsed_ms: time.now_ms() - t0,
+            error_message: ""
+        }
+    }
+    return download_direct(fmt.url, dest_path, opts)
+}
+
 fn download_format(fmt: Format, dest_path: str, opts: Options, cookies: list[CookieEntry]) -> DownloadResult {
     if fmt.protocol == "m3u8" || fmt.protocol == "m3u8_native" || str.contains(fmt.url, ".m3u8") {
         return download_hls(fmt.url, dest_path, opts, cookies)
@@ -662,6 +695,9 @@ fn download_format(fmt: Format, dest_path: str, opts: Options, cookies: list[Coo
             }
         }
         return download_googlevideo_chunked(fmt.url, fmt.filesize, dest_path, opts)
+    }
+    if len(fmt.http_headers) > 0 {
+        return download_with_headers(fmt, dest_path, opts)
     }
     return download_direct(fmt.url, dest_path, opts)
 }

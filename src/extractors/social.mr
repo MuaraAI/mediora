@@ -168,6 +168,373 @@ fn is_twitch_url(url: str) -> bool {
     return str.contains(str.lower(url), "twitch.tv/")
 }
 
+fn is_instagram_url(url: str) -> bool {
+    return str.contains(str.lower(url), "instagram.com/")
+}
+
+fn unescape_json_url(raw: str) -> str {
+    var s = str.replace(raw, "\\/", "/")
+    s = str.replace(s, "\\u0026", "&")
+    return s
+}
+
+fn extract_instagram(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoInfo {
+    var info = VideoInfo::empty()
+    info.webpage_url = url
+    info.original_url = url
+    info.extractor = "instagram"
+    info.extractor_key = "Instagram"
+
+    let cap = regex.captures("instagram\\.com/(?:p|reel|reels|tv)/([A-Za-z0-9_-]+)", url).unwrap_or([])
+    if len(cap) < 2 {
+        return info
+    }
+    let shortcode = cap[1]
+    info.id = shortcode
+
+    let page_url = "https://www.instagram.com/p/" + shortcode + "/"
+    var hdrs: map[str, str] = {}
+    hdrs["Accept"] = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    hdrs["Accept-Language"] = "en-US,en;q=0.9"
+    hdrs["Sec-Fetch-Mode"] = "navigate"
+    let resp = http_get_text(page_url, opts, hdrs, cookies)
+    if !resp.ok {
+        return info
+    }
+
+    let tcap = regex.captures("<title>([^<]+)</title>", resp.body).unwrap_or([])
+    if len(tcap) >= 2 && len(tcap[1]) > 0 {
+        info.title = str.trim(tcap[1])
+    } else {
+        info.title = "Instagram " + shortcode
+    }
+
+    let vv_cap = regex.captures("\"video_versions\"\\s*:\\s*\\[(.*?)\\]", resp.body).unwrap_or([])
+    if len(vv_cap) >= 2 {
+        let items = regex.find_all("\\{[^}]+\\}", vv_cap[1])
+        var idx = 0
+        var seen: map[str, bool] = {}
+        for item in items {
+            let ucap = regex.captures("\"url\"\\s*:\\s*\"([^\"]+)\"", item).unwrap_or([])
+            if len(ucap) >= 2 {
+                let u = unescape_json_url(ucap[1])
+                if !seen.has(u) {
+                    seen[u] = true
+                    idx = idx + 1
+                    var f = Format::empty()
+                    f.format_id = "ig-" + str(idx)
+                    f.url = u
+                    f.ext = "mp4"
+                    f.vcodec = "h264"
+                    f.acodec = "aac"
+                    let wcap = regex.captures("\"width\"\\s*:\\s*([0-9]+)", item).unwrap_or([])
+                    if len(wcap) >= 2 {
+                        f.width = int(wcap[1])
+                    }
+                    let hcap = regex.captures("\"height\"\\s*:\\s*([0-9]+)", item).unwrap_or([])
+                    if len(hcap) >= 2 {
+                        f.height = int(hcap[1])
+                    }
+                    info.formats.push(f)
+                }
+            }
+        }
+    }
+
+    if len(info.formats) == 0 {
+        // Fallback: video_url in JSON
+        let vurls = regex.find_all("\"video_url\"\\s*:\\s*\"([^\"]+)\"", resp.body)
+        var idx = 0
+        for m in vurls {
+            let ucap = regex.captures("\"video_url\"\\s*:\\s*\"([^\"]+)\"", m).unwrap_or([])
+            if len(ucap) >= 2 {
+                idx = idx + 1
+                var f = Format::empty()
+                f.format_id = "ig-" + str(idx)
+                f.url = unescape_json_url(ucap[1])
+                f.ext = "mp4"
+                f.vcodec = "h264"
+                f.acodec = "aac"
+                info.formats.push(f)
+            }
+        }
+    }
+
+    return info
+}
+
+fn u32(x: i64) -> i64 {
+    return x & 4294967295
+}
+
+fn rotr32(x: i64, n: i64) -> i64 {
+    let v = u32(x)
+    return u32((v >> n) | (v << (32 - n)))
+}
+
+fn sha256_bytes(data: Bytes) -> str {
+    let k: list[i64] = [
+        1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
+        3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
+        3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986,
+        2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895,
+        666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037,
+        2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344,
+        430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779,
+        1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298
+    ]
+
+    var h0 = 1779033703
+    var h1 = 3144134277
+    var h2 = 1013904242
+    var h3 = 2773480762
+    var h4 = 1359893119
+    var h5 = 2600822924
+    var h6 = 528734635
+    var h7 = 1541459225
+
+    var msg: list[i64] = []
+    let orig_len = len(data)
+    for i in 0..orig_len {
+        msg.push(data[i])
+    }
+    msg.push(128)
+    while (len(msg) % 64) != 56 {
+        msg.push(0)
+    }
+    let bit_len = orig_len * 8
+    var sh = 56
+    while sh >= 0 {
+        msg.push((bit_len >> sh) & 255)
+        sh = sh - 8
+    }
+
+    var w: list[i64] = []
+    for i in 0..64 {
+        w.push(0)
+    }
+
+    let n = len(msg)
+    var off = 0
+    while off < n {
+        for i in 0..16 {
+            let b = off + i * 4
+            w[i] = u32((msg[b] << 24) | (msg[b + 1] << 16) | (msg[b + 2] << 8) | msg[b + 3])
+        }
+        for i in 16..64 {
+            let s0 = rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3)
+            let s1 = rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10)
+            w[i] = u32(w[i - 16] + s0 + w[i - 7] + s1)
+        }
+
+        var a = h0
+        var b = h1
+        var c = h2
+        var d = h3
+        var e = h4
+        var f = h5
+        var g = h6
+        var h = h7
+
+        for i in 0..64 {
+            let s1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)
+            let ch = (e & f) ^ ((~e) & g)
+            let temp1 = u32(h + s1 + ch + k[i] + w[i])
+            let s0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)
+            let maj = (a & b) ^ (a & c) ^ (b & c)
+            let temp2 = u32(s0 + maj)
+
+            h = g
+            g = f
+            f = e
+            e = u32(d + temp1)
+            d = c
+            c = b
+            b = a
+            a = u32(temp1 + temp2)
+        }
+
+        h0 = u32(h0 + a)
+        h1 = u32(h1 + b)
+        h2 = u32(h2 + c)
+        h3 = u32(h3 + d)
+        h4 = u32(h4 + e)
+        h5 = u32(h5 + f)
+        h6 = u32(h6 + g)
+        h7 = u32(h7 + h)
+        off = off + 64
+    }
+
+    let out_words = [h0, h1, h2, h3, h4, h5, h6, h7]
+    var out_bytes: list[i64] = []
+    for wd in out_words {
+        out_bytes.push((wd >> 24) & 255)
+        out_bytes.push((wd >> 16) & 255)
+        out_bytes.push((wd >> 8) & 255)
+        out_bytes.push(wd & 255)
+    }
+    return bytes.from_list(out_bytes).to_hex()
+}
+
+fn solve_tiktok_challenge(html: str) -> str {
+    let cs_cap = regex.captures("id=\"cs\"[^>]*class=\"([^\"]+)\"", html).unwrap_or([])
+    let wci_cap = regex.captures("id=\"wci\"[^>]*class=\"([^\"]+)\"", html).unwrap_or([])
+    if len(cs_cap) < 2 || len(wci_cap) < 2 {
+        return ""
+    }
+    let cs_b64 = cs_cap[1]
+    let wci_name = wci_cap[1]
+
+    var cs_padded = cs_b64
+    while len(cs_padded) % 4 != 0 {
+        cs_padded = cs_padded + "="
+    }
+    let cs_bytes = bytes.from_base64(cs_padded)
+    if len(cs_bytes) == 0 {
+        return ""
+    }
+    let cs_json = cs_bytes.to_str()
+
+    let a_cap = regex.captures("\"a\"\\s*:\\s*\"([^\"]+)\"", cs_json).unwrap_or([])
+    let c_cap = regex.captures("\"c\"\\s*:\\s*\"([^\"]+)\"", cs_json).unwrap_or([])
+    if len(a_cap) < 2 || len(c_cap) < 2 {
+        return ""
+    }
+    let a_bytes = bytes.from_base64(a_cap[1])
+    let c_bytes = bytes.from_base64(c_cap[1])
+    if len(a_bytes) == 0 || len(c_bytes) == 0 {
+        return ""
+    }
+    let expected_hex = c_bytes.to_hex()
+
+    var found = ""
+    for i in 0..1000001 {
+        let num_str = str(i)
+        let candidate = a_bytes.concat(bytes.from_str(num_str))
+        let digest_hex = sha256_bytes(candidate)
+        if digest_hex == expected_hex {
+            found = num_str
+            break
+        }
+    }
+    if len(found) == 0 {
+        return ""
+    }
+
+    let d_b64 = bytes.from_str(found).to_base64()
+    var updated_json = cs_json
+    if str.ends_with(updated_json, "}") {
+        updated_json = str.slice(updated_json, 0, len(updated_json) - 1) + ",\"d\":\"" + d_b64 + "\"}"
+    }
+    let wci_val = bytes.from_str(updated_json).to_base64()
+    var cookie_str = wci_name + "=" + wci_val
+
+    let rci_cap = regex.captures("id=\"rci\"[^>]*class=\"([^\"]+)\"", html).unwrap_or([])
+    let rs_cap = regex.captures("id=\"rs\"[^>]*class=\"([^\"]+)\"", html).unwrap_or([])
+    if len(rci_cap) >= 2 && len(rs_cap) >= 2 {
+        cookie_str = cookie_str + "; " + rci_cap[1] + "=" + rs_cap[1]
+    }
+    return cookie_str
+}
+
+fn extract_tiktok(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoInfo {
+    var info = VideoInfo::empty()
+    info.webpage_url = url
+    info.original_url = url
+    info.extractor = "tiktok"
+    info.extractor_key = "TikTok"
+
+    let id_cap = regex.captures("/video/([0-9]+)", url).unwrap_or([])
+    if len(id_cap) >= 2 {
+        info.id = id_cap[1]
+    }
+
+    var hdrs: map[str, str] = {}
+    hdrs["Accept"] = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    hdrs["Accept-Language"] = "en-US,en;q=0.9"
+    var resp = http_get_text(url, opts, hdrs, cookies)
+    if !resp.ok {
+        return info
+    }
+
+    var tt_cookie = ""
+    if !str.contains(resp.body, "__UNIVERSAL_DATA_FOR_REHYDRATION__") && str.contains(resp.body, "id=\"cs\"") {
+        let chal_cookie = solve_tiktok_challenge(resp.body)
+        if len(chal_cookie) > 0 {
+            let hdr_tmp = "/tmp/mediora_tt_" + str(os.pid()) + ".hdr"
+            let body_tmp = "/tmp/mediora_tt_" + str(os.pid()) + ".html"
+            var cargs: list[str] = ["-fsSL", "-D", hdr_tmp, "-o", body_tmp, "-b", chal_cookie, "-A", opts.user_agent, url]
+            let cres = proc.run("curl", cargs)
+            if cres.status == 0 && fs.exists(body_tmp) {
+                resp.body = fs.read(body_tmp)
+                fs.remove(body_tmp)
+                if fs.exists(hdr_tmp) {
+                    let raw_hdrs = fs.read(hdr_tmp)
+                    fs.remove(hdr_tmp)
+                    let ttc = regex.captures("tt_chain_token=([^;\\s]+)", raw_hdrs).unwrap_or([])
+                    if len(ttc) >= 2 {
+                        tt_cookie = "tt_chain_token=" + ttc[1]
+                    }
+                }
+            } else {
+                hdrs["Cookie"] = chal_cookie
+                resp = http_get_text(url, opts, hdrs, cookies)
+            }
+        }
+    }
+
+    if !resp.ok {
+        return info
+    }
+
+    let dcap = regex.captures("\"desc\"\\s*:\\s*\"([^\"]+)\"", resp.body).unwrap_or([])
+    if len(dcap) >= 2 {
+        info.title = dcap[1]
+    } else {
+        info.title = "TikTok " + info.id
+    }
+    let acap = regex.captures("\"uniqueId\"\\s*:\\s*\"([^\"]+)\"", resp.body).unwrap_or([])
+    if len(acap) >= 2 {
+        info.uploader = acap[1]
+    }
+
+    var seen: map[str, bool] = {}
+    var idx = 0
+    let play_matches = regex.find_all("\"(?:playAddr|downloadAddr)\"\\s*:\\s*\"([^\"]+)\"", resp.body)
+    for pm in play_matches {
+        let ucap = regex.captures("\"(?:playAddr|downloadAddr)\"\\s*:\\s*\"([^\"]+)\"", pm).unwrap_or([])
+        if len(ucap) >= 2 {
+            let u = str.replace(unescape_json_url(ucap[1]), "\\u002F", "/")
+            if str.starts_with(u, "http") && !seen.has(u) {
+                seen[u] = true
+                idx = idx + 1
+                var f = Format::empty()
+                f.format_id = "tt-" + str(idx)
+                f.url = u
+                f.ext = "mp4"
+                f.vcodec = "h264"
+                f.acodec = "aac"
+                f.http_headers["Referer"] = "https://www.tiktok.com/"
+                if len(tt_cookie) > 0 {
+                    f.http_headers["Cookie"] = tt_cookie
+                } else {
+                    for hk in resp.headers.keys() {
+                        if str.lower(hk) == "set-cookie" {
+                            let ttc = regex.captures("tt_chain_token=([^;\\s]+)", resp.headers[hk]).unwrap_or([])
+                            if len(ttc) >= 2 {
+                                f.http_headers["Cookie"] = "tt_chain_token=" + ttc[1]
+                            }
+                        }
+                    }
+                }
+                info.formats.push(f)
+            }
+        }
+    }
+
+    return info
+}
+
 fn extract_social(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoInfo {
     if is_vimeo_url(url) {
         return extract_vimeo(url, opts, cookies)
@@ -178,12 +545,15 @@ fn extract_social(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoI
     if is_dailymotion_url(url) {
         return extract_dailymotion(url, opts, cookies)
     }
-    // TikTok, Twitter/X, SoundCloud, Twitch fall back to Generic HTML/JSON-LD/OG extractor
-    var info = extract_generic(url, opts, cookies)
+    if is_instagram_url(url) {
+        return extract_instagram(url, opts, cookies)
+    }
     if is_tiktok_url(url) {
-        info.extractor = "tiktok"
-        info.extractor_key = "TikTok"
-    } else if is_twitter_url(url) {
+        return extract_tiktok(url, opts, cookies)
+    }
+    // Twitter/X, SoundCloud, Twitch fall back to Generic HTML/JSON-LD/OG extractor
+    var info = extract_generic(url, opts, cookies)
+    if is_twitter_url(url) {
         info.extractor = "twitter"
         info.extractor_key = "Twitter"
     } else if is_soundcloud_url(url) {
