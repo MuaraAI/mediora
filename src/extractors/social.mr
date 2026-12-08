@@ -175,6 +175,7 @@ fn is_instagram_url(url: str) -> bool {
 fn unescape_json_url(raw: str) -> str {
     var s = str.replace(raw, "\\/", "/")
     s = str.replace(s, "\\u0026", "&")
+    s = str.replace(s, "\\u0025", "%")
     return s
 }
 
@@ -596,6 +597,42 @@ fn extract_threads(url: str, opts: Options, cookies: list[CookieEntry]) -> Video
                     }
                     info.formats.push(f)
                 }
+            }
+        }
+    }
+
+    if len(info.formats) == 0 {
+        // Fallback for Threads photo/carousel posts (image_versions2.candidates)
+        let iv_list = regex.find_all("\"candidates\"\\s*:\\s*\\[[^\\]]+\\]", resp.body)
+        for iv in iv_list {
+            let items = regex.find_all("\\{[^}]+\\}", iv)
+            for item in items {
+                let ucap = regex.captures("\"url\"\\s*:\\s*\"([^\"]+)\"", item).unwrap_or([])
+                if len(ucap) >= 2 {
+                    let u = unescape_json_url(ucap[1])
+                    if str.contains(u, "cdninstagram.com") && !seen.has(u) {
+                        seen[u] = true
+                        idx = idx + 1
+                        var f = Format::empty()
+                        f.format_id = "threads-img-" + str(idx)
+                        f.url = u
+                        f.ext = "jpg"
+                        f.vcodec = "none"
+                        f.acodec = "none"
+                        let wcap = regex.captures("\"width\"\\s*:\\s*([0-9]+)", item).unwrap_or([])
+                        if len(wcap) >= 2 {
+                            f.width = int(wcap[1])
+                        }
+                        let hcap = regex.captures("\"height\"\\s*:\\s*([0-9]+)", item).unwrap_or([])
+                        if len(hcap) >= 2 {
+                            f.height = int(hcap[1])
+                        }
+                        info.formats.push(f)
+                    }
+                }
+            }
+            if len(info.formats) > 0 {
+                break
             }
         }
     }
