@@ -501,9 +501,167 @@ fn download_direct(url: str, dest_path: str, opts: Options) -> DownloadResult {
     }
 }
 
+fn download_range_chunk(chunk_url: str, seq: i64, out_path: str, opts: Options) -> FragResult {
+    var attempt = 0
+    let max_tries = opts.retries + 1
+    var last_err = ""
+    while attempt < max_tries {
+        var cargs: list[str] = ["-fsSL", "--connect-timeout", "15", "--max-time", "120"]
+        if len(opts.proxy) > 0 {
+            cargs.push("--proxy")
+            cargs.push(opts.proxy)
+        }
+        if len(opts.user_agent) > 0 {
+            cargs.push("-A")
+            cargs.push(opts.user_agent)
+        }
+        cargs.push("-o")
+        cargs.push(out_path)
+        cargs.push(chunk_url)
+        let cres = proc.run("curl", cargs)
+        if cres.status == 0 && fs.exists(out_path) {
+            let sz = fs.file_size(out_path)
+            if sz > 0 {
+                return FragResult {
+                    ok: true,
+                    seq: seq,
+                    path: out_path,
+                    bytes_written: sz,
+                    error_message: ""
+                }
+            }
+        }
+
+        // Fallback to built-in http.get_bytes if curl is unavailable
+        let data = http.get_bytes(chunk_url)
+        if len(data) > 0 {
+            fs.write_bytes(out_path, data)
+            return FragResult {
+                ok: true,
+                seq: seq,
+                path: out_path,
+                bytes_written: len(data),
+                error_message: ""
+            }
+        }
+        last_err = "Empty range chunk"
+        attempt = attempt + 1
+        if attempt < max_tries {
+            time.sleep_ms(150 * attempt)
+        }
+    }
+    return FragResult {
+        ok: false,
+        seq: seq,
+        path: out_path,
+        bytes_written: 0,
+        error_message: last_err
+    }
+}
+
+fn download_googlevideo_chunked(url: str, filesize: i64, dest_path: str, opts: Options) -> DownloadResult {
+    let t0 = time.now_ms()
+    var chunk_size: i64 = 2097152
+    var workers = opts.concurrent_fragments
+    if workers < 1 {
+        workers = 1
+    }
+
+    let tmp_dir = dest_path + ".parts"
+    if !fs.exists(tmp_dir) {
+        fs.mkdir(tmp_dir)
+    }
+
+    var starts: list[i64] = []
+    var ends: list[i64] = []
+    var pos: i64 = 0
+    while pos < filesize {
+        var end = pos + chunk_size - 1
+        if end >= filesize {
+            end = filesize - 1
+        }
+        starts.push(pos)
+        ends.push(end)
+        pos = end + 1
+    }
+
+    var part_paths: list[str] = []
+    var total_bytes: i64 = 0
+    let n = len(starts)
+    var idx = 0
+    while idx < n {
+        var batch: list[Task[FragResult]] = []
+        var b = 0
+        while b < workers && idx < n {
+            let s = starts[idx]
+            let e = ends[idx]
+            let sep = "&"
+            var chunk_url = url + sep + "range=" + str(s) + "-" + str(e)
+            if !str.contains(url, "?") {
+                chunk_url = url + "?range=" + str(s) + "-" + str(e)
+            }
+            let part_path = join_path(tmp_dir, "chunk_" + str(idx) + ".part")
+            part_paths.push(part_path)
+            batch.push(spawn download_range_chunk(chunk_url, idx, part_path, opts))
+            idx = idx + 1
+            b = b + 1
+        }
+        for t in batch {
+            let res = join(t)
+            if !res.ok {
+                return DownloadResult {
+                    success: false,
+                    id: "",
+                    title: "",
+                    filepath: dest_path,
+                    bytes_downloaded: total_bytes,
+                    elapsed_ms: time.now_ms() - t0,
+                    error_message: "Chunk " + str(res.seq) + " failed: " + res.error_message
+                }
+            }
+            total_bytes = total_bytes + res.bytes_written
+        }
+    }
+
+    var assembled = bytes.from_list([])
+    for p in part_paths {
+        let chunk = fs.read_bytes(p)
+        assembled = assembled.concat(chunk)
+        fs.remove(p)
+    }
+    fs.write_bytes(dest_path, assembled)
+    if fs.exists(tmp_dir) {
+        fs.remove(tmp_dir)
+    }
+
+    return DownloadResult {
+        success: true,
+        id: "",
+        title: "",
+        filepath: dest_path,
+        bytes_downloaded: len(assembled),
+        elapsed_ms: time.now_ms() - t0,
+        error_message: ""
+    }
+}
+
 fn download_format(fmt: Format, dest_path: str, opts: Options, cookies: list[CookieEntry]) -> DownloadResult {
     if fmt.protocol == "m3u8" || fmt.protocol == "m3u8_native" || str.contains(fmt.url, ".m3u8") {
         return download_hls(fmt.url, dest_path, opts, cookies)
+    }
+    if str.contains(fmt.url, "googlevideo.com/videoplayback") && fmt.filesize > 0 && !str.contains(fmt.url, "range=") {
+        if opts.no_overwrites && fs.exists(dest_path) {
+            return DownloadResult {
+                success: true,
+                id: "",
+                title: "",
+                filepath: dest_path,
+                bytes_downloaded: fs.file_size(dest_path),
+                elapsed_ms: 0,
+                error_message: ""
+            }
+        }
+        return download_googlevideo_chunked(fmt.url, fmt.filesize, dest_path, opts)
     }
     return download_direct(fmt.url, dest_path, opts)
 }
