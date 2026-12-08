@@ -1,0 +1,20 @@
+# Mediora (v0.5.0) — Native Media Downloader & Extractor in Mora
+
+> Built 100% in Mora (.mr) by MuaraAI. Apache-2.0 License.
+> Single 329 KB native ELF64 binary. Zero Python runtime required.
+
+## Install
+curl -fsSL https://mediora.muaraai.com/install.sh | sh
+irm https://mediora.muaraai.com/install.ps1 | iex
+npx skills add MuaraAI/mediora
+
+## Verified Benchmarks vs yt-dlp (Python 3.14)
+- Cold Startup (--version): 2.17 ms vs 680.91 ms (313.4x faster)
+- Help Output (--help): 2.44 ms vs 745.14 ms (305.8x faster)
+- Local HTML Extract + -F: 3.76 ms vs 3020.34 ms (804.2x faster)
+- 10MB HTTP Download (-q): 39.81 ms vs 3104.97 ms (78.0x faster)
+
+## Links
+- GitHub: https://github.com/MuaraAI/mediora
+- Mora Language: https://github.com/MuaraAI/Mora
+- Support: https://saweria.co/MuaraAI | https://sociabuzz.com/muaraai

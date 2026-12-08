@@ -1,0 +1,271 @@
+// Mediora Public Library API (Apache-2.0)
+
+import "./types.mr"
+import "./cli.mr"
+import "./template.mr"
+import "./formats.mr"
+import "./http_client.mr"
+import "./downloader.mr"
+import "./postprocessor.mr"
+import "./extractors/registry.mr"
+
+schema Mediora {
+    options: Options
+}
+
+fn is_in_archive(archive_path: str, extractor: str, id: str) -> bool {
+    if len(archive_path) == 0 || len(id) == 0 || !fs.exists(archive_path) {
+        return false
+    }
+    let content = fs.read(archive_path)
+    let needle = extractor + " " + id
+    return str.contains(content, needle)
+}
+
+fn record_in_archive(archive_path: str, extractor: str, id: str) {
+    if len(archive_path) == 0 || len(id) == 0 {
+        return
+    }
+    var existing = ""
+    if fs.exists(archive_path) {
+        existing = fs.read(archive_path)
+    }
+    let entry = extractor + " " + id + "\n"
+    fs.write(archive_path, existing + entry)
+}
+
+impl Mediora {
+    fn new(opts: Options) -> Mediora {
+        return Mediora { options: opts }
+    }
+
+    fn default() -> Mediora {
+        return Mediora { options: Options::default() }
+    }
+
+    fn version() -> str {
+        return mediora_version()
+    }
+
+    fn extract_info(self, url: str) -> VideoInfo {
+        let cookies = load_cookies(self.options.cookies_file)
+        return extract_info_for_url(url, self.options, cookies)
+    }
+
+    fn download(self, url: str) -> DownloadResult {
+        let t0 = time.now_ms()
+        let cookies = load_cookies(self.options.cookies_file)
+        let info = extract_info_for_url(url, self.options, cookies)
+
+        if len(info.formats) == 0 {
+            return DownloadResult {
+                success: false,
+                id: info.id,
+                title: info.title,
+                filepath: "",
+                bytes_downloaded: 0,
+                elapsed_ms: time.now_ms() - t0,
+                error_message: "No downloadable formats found for " + url
+            }
+        }
+
+        if self.options.list_formats {
+            print(format_table(info))
+            return DownloadResult {
+                success: true,
+                id: info.id,
+                title: info.title,
+                filepath: "",
+                bytes_downloaded: 0,
+                elapsed_ms: time.now_ms() - t0,
+                error_message: ""
+            }
+        }
+
+        if self.options.dump_json || self.options.dump_single_json {
+            print(json.stringify(info))
+            return DownloadResult {
+                success: true,
+                id: info.id,
+                title: info.title,
+                filepath: "",
+                bytes_downloaded: 0,
+                elapsed_ms: time.now_ms() - t0,
+                error_message: ""
+            }
+        }
+
+        if self.options.get_title {
+            print(info.title)
+        }
+        if self.options.get_id {
+            print(info.id)
+        }
+
+        let sel = select_formats(info, self.options.format, self.options.merge_output_format)
+        if !sel.ok {
+            return DownloadResult {
+                success: false,
+                id: info.id,
+                title: info.title,
+                filepath: "",
+                bytes_downloaded: 0,
+                elapsed_ms: time.now_ms() - t0,
+                error_message: sel.error_message
+            }
+        }
+
+        var primary_fmt = sel.formats[0]
+        primary_fmt.ext = sel.merged_ext
+        let out_path = build_output_path(self.options, info, primary_fmt, 1)
+
+        if self.options.get_url {
+            for f in sel.formats {
+                print(f.url)
+            }
+        }
+        if self.options.get_filename {
+            print(out_path)
+        }
+        if self.options.get_format {
+            print(primary_fmt.format_id)
+        }
+
+        if self.options.simulate {
+            return DownloadResult {
+                success: true,
+                id: info.id,
+                title: info.title,
+                filepath: out_path,
+                bytes_downloaded: 0,
+                elapsed_ms: time.now_ms() - t0,
+                error_message: ""
+            }
+        }
+
+        if is_in_archive(self.options.download_archive, info.extractor, info.id) {
+            if !self.options.quiet {
+                print("[download] " + info.id + " has already been recorded in the archive")
+            }
+            return DownloadResult {
+                success: true,
+                id: info.id,
+                title: info.title,
+                filepath: out_path,
+                bytes_downloaded: 0,
+                elapsed_ms: time.now_ms() - t0,
+                error_message: ""
+            }
+        }
+
+        // Ensure output directory exists
+        let dir = dir_name(out_path)
+        if len(dir) > 0 && dir != "." && !fs.exists(dir) {
+            fs.mkdir(dir)
+        }
+
+        var final_path = out_path
+        var total_bytes: i64 = 0
+
+        if sel.needs_merge && len(sel.formats) == 2 {
+            let vfmt = sel.formats[0]
+            let afmt = sel.formats[1]
+            let vtmp = out_path + ".f" + vfmt.format_id + "." + vfmt.ext
+            let atmp = out_path + ".f" + afmt.format_id + "." + afmt.ext
+
+            if !self.options.quiet {
+                print("[" + info.extractor + "] " + info.id + ": Downloading 2 formats (" + vfmt.format_id + "+" + afmt.format_id + ")")
+            }
+            let dv = download_format(vfmt, vtmp, self.options, cookies)
+            if !dv.success {
+                return dv
+            }
+            let da = download_format(afmt, atmp, self.options, cookies)
+            if !da.success {
+                return da
+            }
+            total_bytes = dv.bytes_downloaded + da.bytes_downloaded
+
+            let mux = mux_video_audio(vtmp, atmp, out_path)
+            if !mux.ok {
+                return DownloadResult {
+                    success: false,
+                    id: info.id,
+                    title: info.title,
+                    filepath: out_path,
+                    bytes_downloaded: total_bytes,
+                    elapsed_ms: time.now_ms() - t0,
+                    error_message: "ffmpeg merge failed: " + mux.error_message
+                }
+            }
+            if fs.exists(vtmp) {
+                fs.remove(vtmp)
+            }
+            if fs.exists(atmp) {
+                fs.remove(atmp)
+            }
+        } else {
+            if !self.options.quiet {
+                print("[download] Destination: " + out_path)
+            }
+            let dl = download_format(sel.formats[0], out_path, self.options, cookies)
+            if !dl.success {
+                return dl
+            }
+            total_bytes = dl.bytes_downloaded
+        }
+
+        if self.options.extract_audio {
+            var aext = self.options.audio_format
+            if aext == "best" || len(aext) == 0 {
+                aext = "mp3"
+            }
+            let audio_out = replace_ext(final_path, aext)
+            let pp = extract_audio(final_path, audio_out, aext, self.options.audio_quality)
+            if !pp.ok {
+                return DownloadResult {
+                    success: false,
+                    id: info.id,
+                    title: info.title,
+                    filepath: final_path,
+                    bytes_downloaded: total_bytes,
+                    elapsed_ms: time.now_ms() - t0,
+                    error_message: "ExtractAudio failed: " + pp.error_message
+                }
+            }
+            if audio_out != final_path && fs.exists(final_path) {
+                fs.remove(final_path)
+            }
+            final_path = audio_out
+        }
+
+        if self.options.write_info_json {
+            let info_path = replace_ext(final_path, "info.json")
+            fs.write(info_path, json.stringify(info))
+        }
+
+        record_in_archive(self.options.download_archive, info.extractor, info.id)
+
+        return DownloadResult {
+            success: true,
+            id: info.id,
+            title: info.title,
+            filepath: final_path,
+            bytes_downloaded: total_bytes,
+            elapsed_ms: time.now_ms() - t0,
+            error_message: ""
+        }
+    }
+}
+
+fn version() -> str {
+    return mediora_version()
+}
+
+fn default_options() -> Options {
+    return Options::default()
+}
+
+fn parse_cli_args(args: list[str]) -> ParseResult {
+    return parse_args(args)
+}

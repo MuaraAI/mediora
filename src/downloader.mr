@@ -1,0 +1,509 @@
+// Direct HTTP, HLS (m3u8), and DASH (mpd) concurrent downloader for Mediora (Apache-2.0)
+
+import "./types.mr"
+import "./template.mr"
+import "./http_client.mr"
+
+schema HlsVariant {
+    bandwidth: i64
+    width: i64
+    height: i64
+    codecs: str
+    url: str
+}
+
+schema HlsSegment {
+    url: str
+    duration: f32
+    key_method: str
+    key_uri: str
+    key_iv: str
+    seq: i64
+}
+
+schema HlsPlaylist {
+    is_master: bool
+    variants: list[HlsVariant]
+    segments: list[HlsSegment]
+    init_map_url: str
+}
+
+schema DashRepresentation {
+    id: str
+    mime_type: str
+    codecs: str
+    bandwidth: i64
+    width: i64
+    height: i64
+    base_url: str
+    segment_urls: list[str]
+}
+
+schema FragResult {
+    ok: bool
+    seq: i64
+    path: str
+    bytes_written: i64
+    error_message: str
+}
+
+fn parse_attr_value(line: str, key: str) -> str {
+    let target = key + "="
+    if !str.contains(line, target) {
+        return ""
+    }
+    let parts = str.split(line, target)
+    if len(parts) < 2 {
+        return ""
+    }
+    let rest = str.trim(parts[1])
+    if str.starts_with(rest, "\"") {
+        let qparts = str.split(str.slice(rest, 1, len(rest)), "\"")
+        return qparts[0]
+    }
+    let cparts = str.split(rest, ",")
+    return str.trim(cparts[0])
+}
+
+fn parse_resolution_pair(res_str: str) -> list[i64] {
+    if !str.contains(res_str, "x") {
+        return [0, 0]
+    }
+    let parts = str.split(res_str, "x")
+    if len(parts) < 2 {
+        return [0, 0]
+    }
+    return [int(str.trim(parts[0])), int(str.trim(parts[1]))]
+}
+
+fn parse_m3u8(content: str, base_url: str) -> HlsPlaylist {
+    var variants: list[HlsVariant] = []
+    var segments: list[HlsSegment] = []
+    var is_master = false
+    var init_map_url = ""
+
+    var cur_bw: i64 = 0
+    var cur_w: i64 = 0
+    var cur_h: i64 = 0
+    var cur_codecs = ""
+    var expect_variant = false
+
+    var cur_dur: f32 = 0.0
+    var cur_key_method = "NONE"
+    var cur_key_uri = ""
+    var cur_key_iv = ""
+    var seq: i64 = 0
+    var expect_seg = false
+
+    let lines = str.split(content, "\n")
+    for raw_line in lines {
+        let line = str.trim(raw_line)
+        if len(line) == 0 {
+            continue
+        }
+
+        if str.starts_with(line, "#EXT-X-STREAM-INF:") {
+            is_master = true
+            expect_variant = true
+            let bw_s = parse_attr_value(line, "BANDWIDTH")
+            if len(bw_s) > 0 {
+                cur_bw = int(bw_s)
+            }
+            let res_s = parse_attr_value(line, "RESOLUTION")
+            let wh = parse_resolution_pair(res_s)
+            cur_w = wh[0]
+            cur_h = wh[1]
+            cur_codecs = parse_attr_value(line, "CODECS")
+            continue
+        }
+
+        if str.starts_with(line, "#EXT-X-MEDIA-SEQUENCE:") {
+            let seq_s = str.trim(str.replace(line, "#EXT-X-MEDIA-SEQUENCE:", ""))
+            if len(seq_s) > 0 {
+                seq = int(seq_s)
+            }
+            continue
+        }
+
+        if str.starts_with(line, "#EXT-X-KEY:") {
+            let m = parse_attr_value(line, "METHOD")
+            if len(m) > 0 {
+                cur_key_method = m
+            }
+            let u = parse_attr_value(line, "URI")
+            if len(u) > 0 {
+                cur_key_uri = resolve_url(base_url, u)
+            }
+            let iv = parse_attr_value(line, "IV")
+            if len(iv) > 0 {
+                cur_key_iv = iv
+            }
+            continue
+        }
+
+        if str.starts_with(line, "#EXT-X-MAP:") {
+            let u = parse_attr_value(line, "URI")
+            if len(u) > 0 {
+                init_map_url = resolve_url(base_url, u)
+            }
+            continue
+        }
+
+        if str.starts_with(line, "#EXTINF:") {
+            let info_s = str.replace(line, "#EXTINF:", "")
+            let cparts = str.split(info_s, ",")
+            if len(cparts) > 0 {
+                cur_dur = float(str.trim(cparts[0]))
+            }
+            expect_seg = true
+            continue
+        }
+
+        if str.starts_with(line, "#") {
+            continue
+        }
+
+        let resolved = resolve_url(base_url, line)
+        if expect_variant {
+            variants.push(HlsVariant {
+                bandwidth: cur_bw,
+                width: cur_w,
+                height: cur_h,
+                codecs: cur_codecs,
+                url: resolved
+            })
+            expect_variant = false
+            cur_bw = 0
+            cur_w = 0
+            cur_h = 0
+            cur_codecs = ""
+        } else if expect_seg {
+            segments.push(HlsSegment {
+                url: resolved,
+                duration: cur_dur,
+                key_method: cur_key_method,
+                key_uri: cur_key_uri,
+                key_iv: cur_key_iv,
+                seq: seq
+            })
+            seq = seq + 1
+            expect_seg = false
+            cur_dur = 0.0
+        }
+    }
+
+    return HlsPlaylist {
+        is_master: is_master,
+        variants: variants,
+        segments: segments,
+        init_map_url: init_map_url
+    }
+}
+
+fn parse_mpd(xml_content: str, base_url: str) -> list[DashRepresentation] {
+    var reps: list[DashRepresentation] = []
+    let blocks = str.split(xml_content, "<Representation")
+    for i in 1..len(blocks) {
+        let blk = blocks[i]
+        let end_parts = str.split(blk, "</Representation>")
+        let rep_body = end_parts[0]
+        let tag_parts = str.split(rep_body, ">")
+        let attrs = tag_parts[0]
+
+        let id = parse_attr_value(attrs, "id")
+        let mime = parse_attr_value(attrs, "mimeType")
+        let codecs = parse_attr_value(attrs, "codecs")
+        let bw_s = parse_attr_value(attrs, "bandwidth")
+        let w_s = parse_attr_value(attrs, "width")
+        let h_s = parse_attr_value(attrs, "height")
+
+        var b_url = base_url
+        let bu_matches = regex.find_all("<BaseURL>([^<]+)</BaseURL>", rep_body)
+        if len(bu_matches) > 0 {
+            let inner = str.replace(str.replace(bu_matches[0], "<BaseURL>", ""), "</BaseURL>", "")
+            b_url = resolve_url(base_url, str.trim(inner))
+        }
+
+        var seg_urls: list[str] = []
+        let seg_matches = regex.find_all("media=\"([^\"]+)\"", rep_body)
+        for sm in seg_matches {
+            let cleaned = str.replace(str.replace(sm, "media=\"", ""), "\"", "")
+            seg_urls.push(resolve_url(b_url, cleaned))
+        }
+
+        reps.push(DashRepresentation {
+            id: id,
+            mime_type: mime,
+            codecs: codecs,
+            bandwidth: int(bw_s),
+            width: int(w_s),
+            height: int(h_s),
+            base_url: b_url,
+            segment_urls: seg_urls
+        })
+    }
+    return reps
+}
+
+fn pad_iv_bytes(seq: i64, iv_hex: str) -> Bytes {
+    if len(iv_hex) > 0 {
+        var clean = str.lower(str.trim(iv_hex))
+        if str.starts_with(clean, "0x") {
+            clean = str.slice(clean, 2, len(clean))
+        }
+        while len(clean) < 32 {
+            clean = "0" + clean
+        }
+        if len(clean) > 32 {
+            clean = str.slice(clean, len(clean) - 32, len(clean))
+        }
+        return bytes.from_hex(clean)
+    }
+    var arr: list[i64] = []
+    for i in 0..12 {
+        arr.push(0)
+    }
+    arr.push((seq >> 24) & 255)
+    arr.push((seq >> 16) & 255)
+    arr.push((seq >> 8) & 255)
+    arr.push(seq & 255)
+    return bytes.from_list(arr)
+}
+
+fn download_hls_fragment(seg: HlsSegment, out_path: str, opts: Options, key_bytes: Bytes, has_key: bool) -> FragResult {
+    var attempt = 0
+    let max_tries = opts.retries + 1
+    var last_err = ""
+
+    while attempt < max_tries {
+        var data = http.get_bytes(seg.url)
+        if len(data) > 0 {
+            if has_key && seg.key_method == "AES-128" {
+                let iv = pad_iv_bytes(seg.seq, seg.key_iv)
+                let dec = crypto.aes_cbc_decrypt(key_bytes, iv, data)
+                if dec.is_some() {
+                    data = dec.unwrap_or(data)
+                }
+            }
+            fs.write_bytes(out_path, data)
+            return FragResult {
+                ok: true,
+                seq: seg.seq,
+                path: out_path,
+                bytes_written: len(data),
+                error_message: ""
+            }
+        }
+        last_err = "Empty fragment response"
+        attempt = attempt + 1
+        if attempt < max_tries {
+            time.sleep_ms(150 * attempt)
+        }
+    }
+
+    return FragResult {
+        ok: false,
+        seq: seg.seq,
+        path: out_path,
+        bytes_written: 0,
+        error_message: last_err
+    }
+}
+
+fn download_hls(manifest_url: str, dest_path: str, opts: Options, cookies: list[CookieEntry]) -> DownloadResult {
+    let t0 = time.now_ms()
+    let resp = http_get_text(manifest_url, opts, {}, cookies)
+    if !resp.ok {
+        return DownloadResult {
+            success: false,
+            id: "",
+            title: "",
+            filepath: dest_path,
+            bytes_downloaded: 0,
+            elapsed_ms: time.now_ms() - t0,
+            error_message: "Failed to fetch m3u8: " + resp.error_message
+        }
+    }
+
+    var playlist = parse_m3u8(resp.body, manifest_url)
+    if playlist.is_master && len(playlist.variants) > 0 {
+        var best_v = playlist.variants[0]
+        for v in playlist.variants {
+            if v.bandwidth > best_v.bandwidth {
+                best_v = v
+            }
+        }
+        let sub_resp = http_get_text(best_v.url, opts, {}, cookies)
+        if !sub_resp.ok {
+            return DownloadResult {
+                success: false,
+                id: "",
+                title: "",
+                filepath: dest_path,
+                bytes_downloaded: 0,
+                elapsed_ms: time.now_ms() - t0,
+                error_message: "Failed to fetch variant m3u8: " + sub_resp.error_message
+            }
+        }
+        playlist = parse_m3u8(sub_resp.body, best_v.url)
+    }
+
+    if len(playlist.segments) == 0 {
+        return DownloadResult {
+            success: false,
+            id: "",
+            title: "",
+            filepath: dest_path,
+            bytes_downloaded: 0,
+            elapsed_ms: time.now_ms() - t0,
+            error_message: "Empty HLS playlist"
+        }
+    }
+
+    // Fetch AES-128 key once if needed
+    var key_cache: map[str, Bytes] = {}
+    for seg in playlist.segments {
+        if seg.key_method == "AES-128" && len(seg.key_uri) > 0 && !key_cache.has(seg.key_uri) {
+            let kb = http.get_bytes(seg.key_uri)
+            if len(kb) == 0 {
+                return DownloadResult {
+                    success: false,
+                    id: "",
+                    title: "",
+                    filepath: dest_path,
+                    bytes_downloaded: 0,
+                    elapsed_ms: time.now_ms() - t0,
+                    error_message: "Failed to fetch AES-128 key from " + seg.key_uri
+                }
+            }
+            key_cache[seg.key_uri] = kb
+        }
+    }
+
+    let tmp_dir = dest_path + ".parts"
+    if !fs.exists(tmp_dir) {
+        fs.mkdir(tmp_dir)
+    }
+
+    var workers = opts.concurrent_fragments
+    if workers < 1 {
+        workers = 1
+    }
+
+    var total_bytes: i64 = 0
+    var part_paths: list[str] = []
+    if len(playlist.init_map_url) > 0 {
+        let init_path = join_path(tmp_dir, "init.mp4")
+        if http_download_file(playlist.init_map_url, init_path, opts) {
+            part_paths.push(init_path)
+        }
+    }
+
+    let total_segs = len(playlist.segments)
+    var idx = 0
+    while idx < total_segs {
+        var batch: list[Task[FragResult]] = []
+        var b = 0
+        while b < workers && idx < total_segs {
+            let seg = playlist.segments[idx]
+            let frag_path = join_path(tmp_dir, "seg_" + str(idx) + ".ts")
+            part_paths.push(frag_path)
+            var has_k = false
+            var kbytes = bytes.from_list([])
+            if seg.key_method == "AES-128" && key_cache.has(seg.key_uri) {
+                has_k = true
+                kbytes = key_cache[seg.key_uri]
+            }
+            batch.push(spawn download_hls_fragment(seg, frag_path, opts, kbytes, has_k))
+            idx = idx + 1
+            b = b + 1
+        }
+
+        for t in batch {
+            let res = join(t)
+            if !res.ok {
+                return DownloadResult {
+                    success: false,
+                    id: "",
+                    title: "",
+                    filepath: dest_path,
+                    bytes_downloaded: total_bytes,
+                    elapsed_ms: time.now_ms() - t0,
+                    error_message: "Fragment " + str(res.seq) + " failed: " + res.error_message
+                }
+            }
+            total_bytes = total_bytes + res.bytes_written
+        }
+    }
+
+    // Assemble fragments into final file
+    var assembled = bytes.from_list([])
+    for p in part_paths {
+        let chunk = fs.read_bytes(p)
+        assembled = assembled.concat(chunk)
+        fs.remove(p)
+    }
+    fs.write_bytes(dest_path, assembled)
+    if fs.exists(tmp_dir) {
+        fs.remove(tmp_dir)
+    }
+
+    return DownloadResult {
+        success: true,
+        id: "",
+        title: "",
+        filepath: dest_path,
+        bytes_downloaded: len(assembled),
+        elapsed_ms: time.now_ms() - t0,
+        error_message: ""
+    }
+}
+
+fn download_direct(url: str, dest_path: str, opts: Options) -> DownloadResult {
+    let t0 = time.now_ms()
+    if opts.no_overwrites && fs.exists(dest_path) {
+        return DownloadResult {
+            success: true,
+            id: "",
+            title: "",
+            filepath: dest_path,
+            bytes_downloaded: fs.file_size(dest_path),
+            elapsed_ms: time.now_ms() - t0,
+            error_message: ""
+        }
+    }
+
+    let ok = http_download_file(url, dest_path, opts)
+    if !ok {
+        return DownloadResult {
+            success: false,
+            id: "",
+            title: "",
+            filepath: dest_path,
+            bytes_downloaded: 0,
+            elapsed_ms: time.now_ms() - t0,
+            error_message: "Direct download failed for " + url
+        }
+    }
+
+    var sz: i64 = 0
+    if fs.exists(dest_path) {
+        sz = fs.file_size(dest_path)
+    }
+    return DownloadResult {
+        success: true,
+        id: "",
+        title: "",
+        filepath: dest_path,
+        bytes_downloaded: sz,
+        elapsed_ms: time.now_ms() - t0,
+        error_message: ""
+    }
+}
+
+fn download_format(fmt: Format, dest_path: str, opts: Options, cookies: list[CookieEntry]) -> DownloadResult {
+    if fmt.protocol == "m3u8" || fmt.protocol == "m3u8_native" || str.contains(fmt.url, ".m3u8") {
+        return download_hls(fmt.url, dest_path, opts, cookies)
+    }
+    return download_direct(fmt.url, dest_path, opts)
+}

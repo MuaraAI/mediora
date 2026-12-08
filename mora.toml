@@ -1,0 +1,6 @@
+[package]
+name = "mediora"
+version = "0.5.0"
+entry = "src/main.mr"
+
+[dependencies]

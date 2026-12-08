@@ -1,0 +1,64 @@
+import "../src/types.mr"
+import "../src/cli.mr"
+import "../src/lib.mr"
+
+test "v0.0.1 version and default options" {
+    assert_eq(Mediora::version(), "0.5.0")
+    let opts = default_options()
+    assert_eq(opts.format, "bv*+ba/b")
+    assert_eq(opts.output_template, "%(title)s [%(id)s].%(ext)s")
+    assert_eq(opts.concurrent_fragments, 4)
+    assert_eq(opts.retries, 10)
+    assert(opts.continue_dl)
+}
+
+test "v0.0.1 format helpers" {
+    var f = Format::empty()
+    f.vcodec = "avc1"
+    f.acodec = "none"
+    f.width = 1920
+    f.height = 1080
+    assert(f.has_video())
+    assert(!f.has_audio())
+    assert(f.is_video_only())
+    assert(!f.is_audio_only())
+    assert_eq(f.resolution_str(), "1920x1080")
+
+    var a = Format::empty()
+    a.vcodec = "none"
+    a.acodec = "opus"
+    assert(!a.has_video())
+    assert(a.has_audio())
+    assert(a.is_audio_only())
+    assert_eq(a.resolution_str(), "audio only")
+}
+
+test "v0.0.1 cli flag parsing" {
+    let args = [
+        "-f", "bestvideo+bestaudio",
+        "-o", "%(id)s.%(ext)s",
+        "-N", "8",
+        "--proxy=http://127.0.0.1:8080",
+        "--add-header", "X-Custom: val1:val2",
+        "-x", "--audio-format", "mp3",
+        "https://example.com/watch?v=123"
+    ]
+    let res = parse_cli_args(args)
+    assert(res.ok)
+    assert_eq(res.options.format, "bestvideo+bestaudio")
+    assert_eq(res.options.output_template, "%(id)s.%(ext)s")
+    assert_eq(res.options.concurrent_fragments, 8)
+    assert_eq(res.options.proxy, "http://127.0.0.1:8080")
+    assert_eq(res.options.headers.get("X-Custom", ""), "val1:val2")
+    assert(res.options.extract_audio)
+    assert_eq(res.options.audio_format, "mp3")
+    assert_eq(len(res.options.urls), 1)
+    assert_eq(res.options.urls[0], "https://example.com/watch?v=123")
+}
+
+test "v0.0.1 cli error on missing arg and unknown flag" {
+    let r1 = parse_cli_args(["-o"])
+    assert(!r1.ok)
+    let r2 = parse_cli_args(["--nonexistent-flag"])
+    assert(!r2.ok)
+}

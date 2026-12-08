@@ -1,0 +1,51 @@
+// Mediora CLI Entrypoint (Apache-2.0)
+
+import "./types.mr"
+import "./cli.mr"
+import "./lib.mr"
+
+fn main() {
+    let user_args = os.args()
+    let parsed = parse_args(user_args)
+    if !parsed.ok {
+        io.eprint("ERROR: " + parsed.error_message)
+        os.exit(2)
+    }
+
+    var opts = parsed.options
+    if opts.print_version {
+        print(mediora_version())
+        os.exit(0)
+    }
+
+    // Load URLs from --batch-file if provided
+    if len(opts.batch_file) > 0 && fs.exists(opts.batch_file) {
+        let raw = fs.read(opts.batch_file)
+        for raw_line in str.split(raw, "\n") {
+            let line = str.trim(raw_line)
+            if len(line) > 0 && !str.starts_with(line, "#") {
+                opts.urls.push(line)
+            }
+        }
+    }
+
+    if opts.print_help || len(opts.urls) == 0 {
+        print(help_text())
+        if len(opts.urls) == 0 && !opts.print_help {
+            io.eprint("mediora: error: You must provide at least one URL.")
+            os.exit(2)
+        }
+        os.exit(0)
+    }
+
+    let client = Mediora::new(opts)
+    for url in opts.urls {
+        let res = client.download(url)
+        if !res.success {
+            io.eprint("ERROR: [" + url + "] " + res.error_message)
+            if !opts.ignore_errors {
+                os.exit(1)
+            }
+        }
+    }
+}

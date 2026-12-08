@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mediora — Native Mora Media Downloader &amp; Extractor</title>
+  <meta name="description" content="Blazing-fast native media downloader and extractor written 100% in Mora (.mr) by MuaraAI, inspired by yt-dlp. 329 KB binary, 2.17 ms cold-start." />
+  <meta property="og:title" content="Mediora v0.5.0 — Native Mora Media Downloader" />
+  <meta property="og:description" content="329 KB native C99 AOT binary. 313x faster cold-start and 804x faster HTML extraction vs yt-dlp." />
+  <meta property="og:image" content="/assets/og-image.svg" />
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="manifest" href="/site.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#">
+        <img src="/assets/favicon.svg" alt="Mediora" width="32" height="32" />
+        <span>mediora</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#benchmarks" data-en="Benchmarks" data-id="Benchmark">Benchmarks</a>
+        <a href="#features" data-en="Features" data-id="Fitur">Features</a>
+        <a href="#usage" data-en="CLI &amp; Library" data-id="CLI &amp; Library">CLI &amp; Library</a>
+        <a href="https://github.com/MuaraAI/mediora" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <div class="controls">
+        <button id="lang-toggle" class="btn btn-sm" type="button">ID</button>
+        <button id="theme-toggle" class="btn btn-sm" type="button">Light</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <span class="badge mono">v0.5.0 GA · Apache-2.0 · Built with Mora</span>
+          <h1 data-en="Native media extraction at C99 speed." data-id="Ekstraksi media native secepat C99.">Native media extraction at C99 speed.</h1>
+          <p class="lead" data-en="Mediora is a yt-dlp-inspired media downloader and extractor written 100% in Mora (.mr) by MuaraAI. Compiles to a single 329 KB native binary with zero Python runtime." data-id="Mediora adalah downloader dan extractor media terinspirasi yt-dlp yang ditulis 100% dalam bahasa Mora (.mr) oleh MuaraAI. Dikompilasi menjadi satu binary native 329 KB tanpa runtime Python.">
+            Mediora is a yt-dlp-inspired media downloader and extractor written 100% in Mora (.mr) by MuaraAI. Compiles to a single 329 KB native binary with zero Python runtime.
+          </p>
+
+          <div class="install-box">
+            <div class="install-row">
+              <code id="install-cmd">curl -fsSL https://mediora.muaraai.com/install.sh | sh</code>
+              <button class="btn btn-sm" type="button" data-copy="install-cmd">Copy</button>
+            </div>
+            <div class="cta-row">
+              <a class="btn btn-primary" href="https://github.com/MuaraAI/mediora" target="_blank" rel="noopener" data-en="Download / GitHub" data-id="Unduh / GitHub">Download / GitHub</a>
+              <a class="btn" href="https://github.com/MuaraAI/Mora" target="_blank" rel="noopener" data-en="Built with Mora" data-id="Dibuat dengan Mora">Built with Mora</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="spec-card">
+          <table>
+            <tbody>
+              <tr><th data-en="Binary Size" data-id="Ukuran Binary">Binary Size</th><td class="mono">329 KB ELF64</td></tr>
+              <tr><th data-en="Cold Startup" data-id="Cold Startup">Cold Startup</th><td class="mono win">2.17 ms</td></tr>
+              <tr><th data-en="HTML Extract + -F" data-id="Ekstrak HTML + -F">HTML Extract + -F</th><td class="mono win">3.76 ms (804x)</td></tr>
+              <tr><th data-en="10MB HTTP Download" data-id="Unduh HTTP 10MB">10MB HTTP Download</th><td class="mono win">39.81 ms (78x)</td></tr>
+              <tr><th data-en="Concurrency" data-id="Konkurensi">Concurrency</th><td class="mono">OS Threads (spawn/join)</td></tr>
+              <tr><th data-en="License" data-id="Lisensi">License</th><td class="mono">Apache-2.0</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="benchmarks">
+      <div class="container bench-wrap">
+        <div>
+          <h2 data-en="Head-to-Head vs yt-dlp (Python 3.14)" data-id="Perbandingan Head-to-Head vs yt-dlp (Python 3.14)">Head-to-Head vs yt-dlp (Python 3.14)</h2>
+          <p style="color: var(--muted);" data-en="Reproducible local benchmark via compare/bench.py on Linux x86_64." data-id="Benchmark lokal yang dapat direproduksi lewat compare/bench.py pada Linux x86_64.">Reproducible local benchmark via compare/bench.py on Linux x86_64.</p>
+        </div>
+        <img class="bench-img" src="/assets/benchmark.svg" alt="Mediora vs yt-dlp benchmark chart" />
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Benchmark</th>
+              <th class="num">Mediora v0.5.0</th>
+              <th class="num">yt-dlp (Python)</th>
+              <th class="num">Speedup</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Cold Startup (--version)</td><td class="num">2.17 ms</td><td class="num">680.91 ms</td><td class="num win">313.4x faster</td></tr>
+            <tr><td>Help Output (--help)</td><td class="num">2.44 ms</td><td class="num">745.14 ms</td><td class="num win">305.8x faster</td></tr>
+            <tr><td>Local HTML Extract + -F</td><td class="num">3.76 ms</td><td class="num">3020.34 ms</td><td class="num win">804.2x faster</td></tr>
+            <tr><td>10MB HTTP Download (-q)</td><td class="num">39.81 ms</td><td class="num">3104.97 ms</td><td class="num win">78.0x faster</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="container">
+        <h2 data-en="Core Engine &amp; Extractors" data-id="Mesin Inti &amp; Extractor">Core Engine &amp; Extractors</h2>
+        <div class="grid-3">
+          <div class="card">
+            <h3 data-en="Format Selector &amp; Templates" data-id="Selector Format &amp; Template">Format Selector &amp; Templates</h3>
+            <p data-en="Supports bv*+ba/b, attribute filters ([height<=1080]), quality sorting, -F tables, and %(title)s [%(id)s].%(ext)s sanitization." data-id="Mendukung bv*+ba/b, filter atribut ([height<=1080]), sorting kualitas, tabel -F, dan sanitasi %(title)s [%(id)s].%(ext)s.">Supports bv*+ba/b, attribute filters ([height&lt;=1080]), quality sorting, -F tables, and %(title)s [%(id)s].%(ext)s sanitization.</p>
+          </div>
+          <div class="card">
+            <h3 data-en="HLS, DASH &amp; OS Threads" data-id="HLS, DASH &amp; OS Threads">HLS, DASH &amp; OS Threads</h3>
+            <p data-en="Master/media m3u8 + mpd parsing, AES-128 CBC decryption, Netscape cookies.txt, proxy, and -N parallel fragment pools." data-id="Parser master/media m3u8 + mpd, dekripsi AES-128 CBC, cookies.txt Netscape, proxy, dan pool fragmen paralel -N.">Master/media m3u8 + mpd parsing, AES-128 CBC decryption, Netscape cookies.txt, proxy, and -N parallel fragment pools.</p>
+          </div>
+          <div class="card">
+            <h3 data-en="YouTube, Social &amp; ffmpeg" data-id="YouTube, Sosial &amp; ffmpeg">YouTube, Social &amp; ffmpeg</h3>
+            <p data-en="Innertube + webpage extraction, Generic HTML5/OpenGraph/JSON-LD, Vimeo, Reddit, Dailymotion, plus ffmpeg muxing &amp; -x audio extract." data-id="Ekstraksi Innertube + webpage, Generic HTML5/OpenGraph/JSON-LD, Vimeo, Reddit, Dailymotion, plus muxing ffmpeg &amp; ekstrak audio -x.">Innertube + webpage extraction, Generic HTML5/OpenGraph/JSON-LD, Vimeo, Reddit, Dailymotion, plus ffmpeg muxing &amp; -x audio extract.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="usage">
+      <div class="container">
+        <h2 data-en="CLI &amp; Mora Library" data-id="CLI &amp; Library Mora">CLI &amp; Mora Library</h2>
+        <div class="tabs">
+          <button class="tab-btn active" type="button" data-tab="cli">CLI</button>
+          <button class="tab-btn" type="button" data-tab="lib">Mora Library</button>
+          <button class="tab-btn" type="button" data-tab="skill">AI Skill</button>
+        </div>
+        <pre class="code-block" data-panel="cli"><code># List formats
+mediora -F "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+# Download best 1080p video + audio, merge to mp4
+mediora -f "bv*[height<=1080]+ba/b" --merge-output-format mp4 -o "%(title)s.%(ext)s" &lt;URL&gt;
+
+# Extract MP3 audio with 8 concurrent HLS fragment threads
+mediora -x --audio-format mp3 -N 8 &lt;URL&gt;</code></pre>
+        <pre class="code-block hidden" data-panel="lib"><code>import "./src/lib.mr"
+
+fn main() {
+    var opts = default_options()
+    opts.format = "bv*[height<=1080]+ba/b"
+    let client = Mediora::new(opts)
+    let res = client.download("https://example.com/video.html")
+    print(res.filepath)
+}</code></pre>
+        <pre class="code-block hidden" data-panel="skill"><code># Install Mediora &amp; Mora skills for your AI agent
+npx skills add MuaraAI/Mora
+npx skills add MuaraAI/mediora</code></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>Apache-2.0 · <strong>MuaraAI</strong> · <a href="https://github.com/MuaraAI/Mora" target="_blank" rel="noopener">Mora Language</a> · <a href="/llms.txt">llms.txt</a></div>
+      <div>
+        <span data-en="Support MuaraAI:" data-id="Dukung MuaraAI:">Support MuaraAI:</span>
+        <a href="https://saweria.co/MuaraAI" target="_blank" rel="noopener">Saweria</a> ·
+        <a href="https://sociabuzz.com/muaraai" target="_blank" rel="noopener">SociaBuzz</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

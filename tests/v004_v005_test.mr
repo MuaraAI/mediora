@@ -1,0 +1,58 @@
+import "../src/types.mr"
+import "../src/http_client.mr"
+import "../src/downloader.mr"
+
+test "v0.0.4 netscape cookies and url resolution" {
+    let raw = "# Netscape HTTP Cookie File\n" +
+        ".example.com\tTRUE\t/\tTRUE\t1893456000\tsid\tabc123\n" +
+        "sub.example.com\tFALSE\t/video\tFALSE\t1893456000\ttok\txyz\n"
+    let cookies = parse_cookies_text(raw)
+    assert_eq(len(cookies), 2)
+
+    let hdr = cookie_header_for_url(cookies, "https://sub.example.com/video/1")
+    assert(str.contains(hdr, "sid=abc123"))
+    assert(str.contains(hdr, "tok=xyz"))
+
+    let hdr_http = cookie_header_for_url(cookies, "http://sub.example.com/other")
+    assert_eq(hdr_http, "")
+
+    assert_eq(resolve_url("https://cdn.example.com/hls/master.m3u8", "720p/index.m3u8"), "https://cdn.example.com/hls/720p/index.m3u8")
+    assert_eq(resolve_url("https://cdn.example.com/hls/master.m3u8", "/seg/0.ts"), "https://cdn.example.com/seg/0.ts")
+    assert_eq(resolve_url("https://cdn.example.com/hls/master.m3u8", "https://other.cdn/1.ts"), "https://other.cdn/1.ts")
+}
+
+test "v0.0.5 m3u8 master, media, aes128 and dash mpd parsing" {
+    let master_m3u8 = "#EXTM3U\n" +
+        "#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=1280x720,CODECS=\"avc1.4d401f\"\n" +
+        "720p.m3u8\n" +
+        "#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1920x1080\n" +
+        "1080p.m3u8\n"
+    let m = parse_m3u8(master_m3u8, "https://cdn.example.com/v/master.m3u8")
+    assert(m.is_master)
+    assert_eq(len(m.variants), 2)
+    assert_eq(m.variants[1].bandwidth, 3000000)
+    assert_eq(m.variants[1].height, 1080)
+    assert_eq(m.variants[1].url, "https://cdn.example.com/v/1080p.m3u8")
+
+    let media_m3u8 = "#EXTM3U\n" +
+        "#EXT-X-MEDIA-SEQUENCE:10\n" +
+        "#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0x00000000000000000000000000000001\n" +
+        "#EXTINF:4.0,\n" +
+        "seg10.ts\n" +
+        "#EXTINF:4.0,\n" +
+        "seg11.ts\n"
+    let p = parse_m3u8(media_m3u8, "https://cdn.example.com/v/1080p.m3u8")
+    assert(!p.is_master)
+    assert_eq(len(p.segments), 2)
+    assert_eq(p.segments[0].seq, 10)
+    assert_eq(p.segments[0].key_method, "AES-128")
+    assert_eq(p.segments[0].key_uri, "https://cdn.example.com/v/key.bin")
+    assert_eq(p.segments[1].url, "https://cdn.example.com/v/seg11.ts")
+
+    let mpd = "<MPD><Period><AdaptationSet><Representation id=\"v1\" mimeType=\"video/mp4\" codecs=\"avc1\" bandwidth=\"2500000\" width=\"1920\" height=\"1080\"><BaseURL>v1080.mp4</BaseURL></Representation></AdaptationSet></Period></MPD>"
+    let reps = parse_mpd(mpd, "https://cdn.example.com/dash/manifest.mpd")
+    assert_eq(len(reps), 1)
+    assert_eq(reps[0].id, "v1")
+    assert_eq(reps[0].height, 1080)
+    assert_eq(reps[0].base_url, "https://cdn.example.com/dash/v1080.mp4")
+}

@@ -1,0 +1,55 @@
+import "../src/types.mr"
+import "../src/postprocessor.mr"
+import "../src/extractors/generic.mr"
+import "../src/extractors/youtube.mr"
+import "../src/extractors/social.mr"
+
+test "v0.0.6 generic html5, opengraph and json-ld extraction" {
+    let html = "<html><head>" +
+        "<meta property=\"og:title\" content=\"Cool Demo Video\" />" +
+        "<meta property=\"og:image\" content=\"/thumb.jpg\" />" +
+        "<meta property=\"og:video\" content=\"https://cdn.example.com/og.mp4\" />" +
+        "</head><body>" +
+        "<video><source src=\"/media/clip.mp4\" type=\"video/mp4\"></video>" +
+        "<script>var ld = {\"contentUrl\": \"https://cdn.example.com/live.m3u8\"};</script>" +
+        "</body></html>"
+    let info = extract_generic_from_html(html, "https://example.com/watch/123")
+    assert_eq(info.title, "Cool Demo Video")
+    assert_eq(info.thumbnail, "https://example.com/thumb.jpg")
+    assert(len(info.formats) >= 3)
+    assert_eq(info.formats[0].url, "https://cdn.example.com/og.mp4")
+    assert_eq(info.formats[1].url, "https://example.com/media/clip.mp4")
+    assert_eq(info.formats[2].protocol, "m3u8_native")
+}
+
+test "v0.0.7 youtube id, url matching and player json parsing" {
+    assert(is_youtube_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+    assert(is_youtube_url("https://youtu.be/dQw4w9WgXcQ"))
+    assert_eq(extract_youtube_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10"), "dQw4w9WgXcQ")
+    assert_eq(extract_youtube_id("https://youtu.be/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
+    assert_eq(extract_youtube_id("https://www.youtube.com/shorts/abcDEF12345"), "abcDEF12345")
+
+    let sample_json = "{\"videoDetails\":{\"videoId\":\"dQw4w9WgXcQ\",\"title\":\"Test Video\",\"lengthSeconds\":\"212\",\"author\":\"TestChannel\",\"viewCount\":\"1000\"},\"streamingData\":{\"adaptiveFormats\":[{\"itag\":137,\"url\":\"https://r1.googlevideo.com/v1080\",\"mimeType\":\"video/mp4; codecs=\\\"avc1.640028\\\"\",\"width\":1920,\"height\":1080,\"fps\":30,\"bitrate\":4000000,\"qualityLabel\":\"1080p\"},{\"itag\":251,\"url\":\"https://r1.googlevideo.com/a160\",\"mimeType\":\"audio/webm; codecs=\\\"opus\\\"\",\"bitrate\":160000}]}}"
+    let info = parse_youtube_player_json(sample_json, "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    assert_eq(info.id, "dQw4w9WgXcQ")
+    assert_eq(info.title, "Test Video")
+    assert_eq(info.uploader, "TestChannel")
+    assert_eq(len(info.formats), 2)
+    assert_eq(info.formats[0].height, 1080)
+    assert_eq(info.formats[1].acodec, "opus")
+}
+
+test "v0.0.8 postprocessor helpers" {
+    assert_eq(audio_codec_for_format("mp3"), "libmp3lame")
+    assert_eq(audio_codec_for_format("opus"), "libopus")
+    assert_eq(audio_codec_for_format("flac"), "flac")
+    assert_eq(replace_ext("video [id].mp4", "mp3"), "video [id].mp3")
+}
+
+test "v0.0.9 social url matchers" {
+    assert(is_vimeo_url("https://vimeo.com/123456"))
+    assert(is_reddit_url("https://www.reddit.com/r/videos/comments/abc/test/"))
+    assert(is_dailymotion_url("https://www.dailymotion.com/video/x8abcde"))
+    assert(is_tiktok_url("https://www.tiktok.com/@user/video/123"))
+    assert(is_twitter_url("https://x.com/user/status/123"))
+}

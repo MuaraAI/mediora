@@ -1,0 +1,13 @@
+// Example: Using Mediora as a Mora library (Apache-2.0)
+
+import "../src/lib.mr"
+
+fn main() {
+    var opts = default_options()
+    opts.format = "bv*[height<=1080]+ba/b"
+    opts.simulate = true
+
+    let client = Mediora::new(opts)
+    print("Mediora version: " + Mediora::version())
+    print("Default format spec: " + client.options.format)
+}

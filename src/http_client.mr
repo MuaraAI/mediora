@@ -1,0 +1,264 @@
+// HTTP client, URL helpers, retries & Netscape cookies for Mediora (Apache-2.0)
+
+import "./types.mr"
+
+schema CookieEntry {
+    domain: str
+    include_subdomains: bool
+    path: str
+    secure: bool
+    expires: i64
+    name: str
+    value: str
+}
+
+schema HttpRes {
+    ok: bool
+    status: i64
+    body: str
+    headers: map[str, str]
+    error_message: str
+}
+
+fn parse_cookies_text(content: str) -> list[CookieEntry] {
+    var cookies: list[CookieEntry] = []
+    let lines = str.split(content, "\n")
+    for raw_line in lines {
+        let line = str.trim(raw_line)
+        if len(line) == 0 || str.starts_with(line, "#") {
+            continue
+        }
+        let cols = str.split(line, "\t")
+        if len(cols) >= 7 {
+            cookies.push(CookieEntry {
+                domain: str.trim(cols[0]),
+                include_subdomains: str.upper(str.trim(cols[1])) == "TRUE",
+                path: str.trim(cols[2]),
+                secure: str.upper(str.trim(cols[3])) == "TRUE",
+                expires: int(str.trim(cols[4])),
+                name: str.trim(cols[5]),
+                value: str.trim(cols[6])
+            })
+        }
+    }
+    return cookies
+}
+
+fn load_cookies(cookies_file: str) -> list[CookieEntry] {
+    if len(cookies_file) == 0 || !fs.exists(cookies_file) {
+        return []
+    }
+    let raw = fs.read(cookies_file)
+    return parse_cookies_text(raw)
+}
+
+fn url_scheme(url: str) -> str {
+    let parts = str.split(url, "://")
+    if len(parts) >= 2 {
+        return str.lower(parts[0])
+    }
+    return "https"
+}
+
+fn url_host(url: str) -> str {
+    let parts = str.split(url, "://")
+    var rest = url
+    if len(parts) >= 2 {
+        rest = parts[1]
+    }
+    let slash_parts = str.split(rest, "/")
+    let host_port = slash_parts[0]
+    let colon_parts = str.split(host_port, ":")
+    return str.lower(colon_parts[0])
+}
+
+fn url_path(url: str) -> str {
+    let parts = str.split(url, "://")
+    var rest = url
+    if len(parts) >= 2 {
+        rest = parts[1]
+    }
+    let slash_parts = str.split(rest, "/")
+    if len(slash_parts) < 2 {
+        return "/"
+    }
+    var segs: list[str] = []
+    for i in 1..len(slash_parts) {
+        segs.push(slash_parts[i])
+    }
+    let q_parts = str.split("/" + str.join(segs, "/"), "?")
+    return q_parts[0]
+}
+
+fn url_origin(url: str) -> str {
+    let scheme = url_scheme(url)
+    let parts = str.split(url, "://")
+    var rest = url
+    if len(parts) >= 2 {
+        rest = parts[1]
+    }
+    let slash_parts = str.split(rest, "/")
+    return scheme + "://" + slash_parts[0]
+}
+
+fn url_dir(url: str) -> str {
+    let q_parts = str.split(url, "?")
+    let clean = q_parts[0]
+    let slash_parts = str.split(clean, "/")
+    if len(slash_parts) <= 3 {
+        return url_origin(url) + "/"
+    }
+    var prefix: list[str] = []
+    for i in 0..(len(slash_parts) - 1) {
+        prefix.push(slash_parts[i])
+    }
+    return str.join(prefix, "/") + "/"
+}
+
+fn resolve_url(base: str, rel: str) -> str {
+    let r = str.trim(rel)
+    if len(r) == 0 {
+        return base
+    }
+    if str.starts_with(r, "http://") || str.starts_with(r, "https://") {
+        return r
+    }
+    if str.starts_with(r, "//") {
+        return url_scheme(base) + ":" + r
+    }
+    if str.starts_with(r, "/") {
+        return url_origin(base) + r
+    }
+    return url_dir(base) + r
+}
+
+fn cookie_header_for_url(cookies: list[CookieEntry], url: str) -> str {
+    if len(cookies) == 0 {
+        return ""
+    }
+    let host = url_host(url)
+    let req_path = url_path(url)
+    let is_https = url_scheme(url) == "https"
+    var pairs: list[str] = []
+    for c in cookies {
+        if c.secure && !is_https {
+            continue
+        }
+        var dom = str.lower(c.domain)
+        if str.starts_with(dom, ".") {
+            dom = str.slice(dom, 1, len(dom))
+        }
+        let domain_match = host == dom || str.ends_with(host, "." + dom)
+        if !domain_match {
+            continue
+        }
+        if !str.starts_with(req_path, c.path) {
+            continue
+        }
+        pairs.push(c.name + "=" + c.value)
+    }
+    return str.join(pairs, "; ")
+}
+
+fn build_request_headers(opts: Options, extra: map[str, str], cookies: list[CookieEntry], url: str) -> map[str, str] {
+    var hdrs: map[str, str] = {}
+    if len(opts.user_agent) > 0 {
+        hdrs["User-Agent"] = opts.user_agent
+    }
+    if len(opts.referer) > 0 {
+        hdrs["Referer"] = opts.referer
+    }
+    for k in opts.headers.keys() {
+        hdrs[k] = opts.headers[k]
+    }
+    for k in extra.keys() {
+        hdrs[k] = extra[k]
+    }
+    let cookie_str = cookie_header_for_url(cookies, url)
+    if len(cookie_str) > 0 {
+        hdrs["Cookie"] = cookie_str
+    }
+    return hdrs
+}
+
+fn http_request_with_retry(method: str, url: str, body: str, opts: Options, extra_headers: map[str, str], cookies: list[CookieEntry]) -> HttpRes {
+    let max_tries = opts.retries + 1
+    var attempt = 0
+    var last_err = ""
+    let hdrs = build_request_headers(opts, extra_headers, cookies, url)
+
+    while attempt < max_tries {
+        var req_opts: map[str, str] = {}
+        if len(opts.proxy) > 0 {
+            req_opts["proxy"] = opts.proxy
+        }
+        req_opts["timeout_ms"] = "30000"
+        req_opts["follow_redirects"] = "true"
+
+        let resp = http.request_ex(method, url, hdrs, body, req_opts)
+        if resp.status >= 200 && resp.status < 400 {
+            return HttpRes {
+                ok: true,
+                status: resp.status,
+                body: resp.body,
+                headers: resp.headers,
+                error_message: ""
+            }
+        }
+        last_err = "HTTP " + str(resp.status)
+        if resp.status >= 400 && resp.status < 500 && resp.status != 429 && resp.status != 408 {
+            return HttpRes {
+                ok: false,
+                status: resp.status,
+                body: resp.body,
+                headers: resp.headers,
+                error_message: last_err
+            }
+        }
+        attempt = attempt + 1
+        if attempt < max_tries {
+            var delay = 200 * attempt
+            if delay > 3000 {
+                delay = 3000
+            }
+            time.sleep_ms(delay)
+        }
+    }
+
+    return HttpRes {
+        ok: false,
+        status: 0,
+        body: "",
+        headers: {},
+        error_message: last_err
+    }
+}
+
+fn http_get_text(url: str, opts: Options, extra_headers: map[str, str], cookies: list[CookieEntry]) -> HttpRes {
+    return http_request_with_retry("GET", url, "", opts, extra_headers, cookies)
+}
+
+fn http_post_json(url: str, json_body: str, opts: Options, extra_headers: map[str, str], cookies: list[CookieEntry]) -> HttpRes {
+    var hdrs: map[str, str] = {}
+    for k in extra_headers.keys() {
+        hdrs[k] = extra_headers[k]
+    }
+    hdrs["Content-Type"] = "application/json"
+    return http_request_with_retry("POST", url, json_body, opts, hdrs, cookies)
+}
+
+fn http_download_file(url: str, dest_path: str, opts: Options) -> bool {
+    var attempt = 0
+    let max_tries = opts.retries + 1
+    while attempt < max_tries {
+        http.download(url, dest_path)
+        if fs.exists(dest_path) {
+            return true
+        }
+        attempt = attempt + 1
+        if attempt < max_tries {
+            time.sleep_ms(200 * attempt)
+        }
+    }
+    return false
+}

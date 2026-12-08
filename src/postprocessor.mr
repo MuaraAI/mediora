@@ -1,0 +1,111 @@
+// ffmpeg / ffprobe post-processing pipeline for Mediora (Apache-2.0)
+
+import "./types.mr"
+
+schema PostProcessResult {
+    ok: bool
+    output_path: str
+    error_message: str
+}
+
+fn has_ffmpeg() -> bool {
+    let res = proc.run("ffmpeg", ["-version"])
+    return res.status == 0
+}
+
+fn mux_video_audio(video_path: str, audio_path: str, out_path: str) -> PostProcessResult {
+    let res = proc.run("ffmpeg", [
+        "-y", "-hide_banner", "-loglevel", "error",
+        "-i", video_path,
+        "-i", audio_path,
+        "-c", "copy",
+        out_path
+    ])
+    if res.status == 0 {
+        return PostProcessResult { ok: true, output_path: out_path, error_message: "" }
+    }
+    return PostProcessResult { ok: false, output_path: out_path, error_message: res.stderr }
+}
+
+fn audio_codec_for_format(fmt: str) -> str {
+    let f = str.lower(fmt)
+    if f == "mp3" {
+        return "libmp3lame"
+    }
+    if f == "m4a" || f == "aac" {
+        return "aac"
+    }
+    if f == "opus" {
+        return "libopus"
+    }
+    if f == "flac" {
+        return "flac"
+    }
+    if f == "wav" {
+        return "pcm_s16le"
+    }
+    if f == "vorbis" || f == "ogg" {
+        return "libvorbis"
+    }
+    return "copy"
+}
+
+fn extract_audio(input_path: str, out_path: str, audio_format: str, audio_quality: str) -> PostProcessResult {
+    let codec = audio_codec_for_format(audio_format)
+    var args: list[str] = [
+        "-y", "-hide_banner", "-loglevel", "error",
+        "-i", input_path,
+        "-vn",
+        "-c:a", codec
+    ]
+    if codec != "copy" && codec != "flac" && codec != "pcm_s16le" && len(audio_quality) > 0 {
+        args.push("-q:a")
+        args.push(audio_quality)
+    }
+    args.push(out_path)
+
+    let res = proc.run("ffmpeg", args)
+    if res.status == 0 {
+        return PostProcessResult { ok: true, output_path: out_path, error_message: "" }
+    }
+    return PostProcessResult { ok: false, output_path: out_path, error_message: res.stderr }
+}
+
+fn embed_metadata_file(input_path: str, out_path: str, info: VideoInfo) -> PostProcessResult {
+    var args: list[str] = [
+        "-y", "-hide_banner", "-loglevel", "error",
+        "-i", input_path,
+        "-c", "copy"
+    ]
+    if len(info.title) > 0 {
+        args.push("-metadata")
+        args.push("title=" + info.title)
+    }
+    if len(info.uploader) > 0 {
+        args.push("-metadata")
+        args.push("artist=" + info.uploader)
+    }
+    if len(info.upload_date) >= 4 {
+        args.push("-metadata")
+        args.push("date=" + info.upload_date)
+    }
+    args.push(out_path)
+
+    let res = proc.run("ffmpeg", args)
+    if res.status == 0 {
+        return PostProcessResult { ok: true, output_path: out_path, error_message: "" }
+    }
+    return PostProcessResult { ok: false, output_path: out_path, error_message: res.stderr }
+}
+
+fn replace_ext(filepath: str, new_ext: str) -> str {
+    let parts = str.split(filepath, ".")
+    if len(parts) <= 1 {
+        return filepath + "." + new_ext
+    }
+    var prefix: list[str] = []
+    for i in 0..(len(parts) - 1) {
+        prefix.push(parts[i])
+    }
+    return str.join(prefix, ".") + "." + new_ext
+}

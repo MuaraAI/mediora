@@ -1,0 +1,214 @@
+// Generic HTML5, OpenGraph, JSON-LD & direct media extractor for Mediora (Apache-2.0)
+
+import "../types.mr"
+import "../http_client.mr"
+
+fn guess_ext_from_url(url: str) -> str {
+    let clean = str.lower(str.split(url, "?")[0])
+    if str.ends_with(clean, ".mp4") || str.ends_with(clean, ".m4v") {
+        return "mp4"
+    }
+    if str.ends_with(clean, ".webm") {
+        return "webm"
+    }
+    if str.ends_with(clean, ".mkv") {
+        return "mkv"
+    }
+    if str.ends_with(clean, ".m4a") {
+        return "m4a"
+    }
+    if str.ends_with(clean, ".mp3") {
+        return "mp3"
+    }
+    if str.ends_with(clean, ".opus") {
+        return "opus"
+    }
+    if str.ends_with(clean, ".flac") {
+        return "flac"
+    }
+    if str.ends_with(clean, ".wav") {
+        return "wav"
+    }
+    if str.ends_with(clean, ".m3u8") {
+        return "mp4"
+    }
+    if str.ends_with(clean, ".mpd") {
+        return "mp4"
+    }
+    return ""
+}
+
+fn is_direct_media_url(url: str) -> bool {
+    return len(guess_ext_from_url(url)) > 0
+}
+
+fn extract_html_title(html: str) -> str {
+    let og = regex.captures("<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']+)[\"']", html).unwrap_or([])
+    if len(og) >= 2 && len(og[1]) > 0 {
+        return str.trim(og[1])
+    }
+    let t = regex.captures("<title[^>]*>([^<]+)</title>", html).unwrap_or([])
+    if len(t) >= 2 && len(t[1]) > 0 {
+        return str.trim(t[1])
+    }
+    return "video"
+}
+
+fn extract_og_image(html: str, base_url: str) -> str {
+    let og = regex.captures("<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"']([^\"']+)[\"']", html).unwrap_or([])
+    if len(og) >= 2 && len(og[1]) > 0 {
+        return resolve_url(base_url, og[1])
+    }
+    return ""
+}
+
+fn url_id_fallback(url: str) -> str {
+    let clean = str.split(url, "?")[0]
+    let parts = str.split(clean, "/")
+    var last = "media"
+    for p in parts {
+        if len(p) > 0 {
+            last = p
+        }
+    }
+    let dot_parts = str.split(last, ".")
+    if len(dot_parts[0]) > 0 {
+        return dot_parts[0]
+    }
+    return "media"
+}
+
+fn make_generic_format(fmt_id: str, url: str, ext: str) -> Format {
+    var f = Format::empty()
+    f.format_id = fmt_id
+    f.url = url
+    f.ext = ext
+    if str.contains(str.lower(url), ".m3u8") {
+        f.protocol = "m3u8_native"
+        f.vcodec = "h264"
+        f.acodec = "aac"
+    } else if str.contains(str.lower(url), ".mpd") {
+        f.protocol = "http_dash_segments"
+        f.vcodec = "h264"
+        f.acodec = "aac"
+    } else if ext == "mp3" || ext == "m4a" || ext == "opus" || ext == "flac" || ext == "wav" {
+        f.vcodec = "none"
+        f.acodec = ext
+    } else {
+        f.vcodec = "unknown"
+        f.acodec = "unknown"
+    }
+    return f
+}
+
+fn extract_generic_from_html(html: str, page_url: str) -> VideoInfo {
+    var info = VideoInfo::empty()
+    info.id = url_id_fallback(page_url)
+    info.title = extract_html_title(html)
+    info.thumbnail = extract_og_image(html, page_url)
+    info.webpage_url = page_url
+    info.original_url = page_url
+    info.extractor = "generic"
+    info.extractor_key = "Generic"
+
+    var seen: map[str, bool] = {}
+    var idx = 0
+
+    // 1. OpenGraph og:video / og:video:url / og:video:secure_url
+    let og_vids = regex.find_all("<meta[^>]+property=[\"']og:video(?::secure_url|:url)?[\"'][^>]+content=[\"']([^\"']+)[\"']", html)
+    for tag in og_vids {
+        let cap = regex.captures("content=[\"']([^\"']+)[\"']", tag).unwrap_or([])
+        if len(cap) >= 2 {
+            let u = resolve_url(page_url, cap[1])
+            if !seen.has(u) {
+                seen[u] = true
+                var ext = guess_ext_from_url(u)
+                if len(ext) == 0 {
+                    ext = "mp4"
+                }
+                idx = idx + 1
+                info.formats.push(make_generic_format("og-" + str(idx), u, ext))
+            }
+        }
+    }
+
+    // 2. HTML5 <video src=...> / <audio src=...> / <source src=...>
+    let src_tags = regex.find_all("<(?:video|audio|source)[^>]+src=[\"']([^\"']+)[\"']", html)
+    for tag in src_tags {
+        let cap = regex.captures("src=[\"']([^\"']+)[\"']", tag).unwrap_or([])
+        if len(cap) >= 2 {
+            let u = resolve_url(page_url, cap[1])
+            if !seen.has(u) {
+                seen[u] = true
+                var ext = guess_ext_from_url(u)
+                if len(ext) == 0 {
+                    ext = "mp4"
+                }
+                idx = idx + 1
+                info.formats.push(make_generic_format("html5-" + str(idx), u, ext))
+            }
+        }
+    }
+
+    // 3. JSON-LD contentUrl
+    let jld_urls = regex.find_all("\"contentUrl\"\\s*:\\s*\"([^\"]+)\"", html)
+    for m in jld_urls {
+        let cap = regex.captures("\"contentUrl\"\\s*:\\s*\"([^\"]+)\"", m).unwrap_or([])
+        if len(cap) >= 2 {
+            let u = resolve_url(page_url, cap[1])
+            if !seen.has(u) {
+                seen[u] = true
+                var ext = guess_ext_from_url(u)
+                if len(ext) == 0 {
+                    ext = "mp4"
+                }
+                idx = idx + 1
+                info.formats.push(make_generic_format("jsonld-" + str(idx), u, ext))
+            }
+        }
+    }
+
+    // 4. Inline m3u8 / mpd / mp4 links in scripts
+    let inline_streams = regex.find_all("https?://[^\"'\\s<>]+\\.(?:m3u8|mpd|mp4)(?:\\?[^\"'\\s<>]*)?", html)
+    for u in inline_streams {
+        if !seen.has(u) {
+            seen[u] = true
+            var ext = guess_ext_from_url(u)
+            if len(ext) == 0 {
+                ext = "mp4"
+            }
+            idx = idx + 1
+            info.formats.push(make_generic_format("stream-" + str(idx), u, ext))
+        }
+    }
+
+    if len(info.formats) > 0 {
+        info.ext = info.formats[0].ext
+    }
+    return info
+}
+
+fn extract_generic(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoInfo {
+    if is_direct_media_url(url) {
+        var info = VideoInfo::empty()
+        let ext = guess_ext_from_url(url)
+        info.id = url_id_fallback(url)
+        info.title = info.id
+        info.webpage_url = url
+        info.original_url = url
+        info.ext = ext
+        info.extractor = "generic"
+        info.extractor_key = "Generic"
+        info.formats.push(make_generic_format("0", url, ext))
+        return info
+    }
+
+    let resp = http_get_text(url, opts, {}, cookies)
+    if !resp.ok {
+        var err_info = VideoInfo::empty()
+        err_info.original_url = url
+        err_info.webpage_url = url
+        return err_info
+    }
+    return extract_generic_from_html(resp.body, url)
+}

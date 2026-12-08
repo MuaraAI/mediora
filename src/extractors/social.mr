@@ -1,0 +1,197 @@
+// Multi-site extractors (Vimeo, SoundCloud, TikTok, Reddit, Twitter/X, Twitch, Dailymotion) for Mediora (Apache-2.0)
+
+import "../types.mr"
+import "../http_client.mr"
+import "./generic.mr"
+
+fn is_vimeo_url(url: str) -> bool {
+    return str.contains(str.lower(url), "vimeo.com/")
+}
+
+fn extract_vimeo(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoInfo {
+    var info = VideoInfo::empty()
+    info.webpage_url = url
+    info.original_url = url
+    info.extractor = "vimeo"
+    info.extractor_key = "Vimeo"
+
+    let cap = regex.captures("vimeo\\.com/(?:video/)?([0-9]+)", url).unwrap_or([])
+    if len(cap) < 2 {
+        return info
+    }
+    let vid = cap[1]
+    info.id = vid
+    let cfg_url = "https://player.vimeo.com/video/" + vid + "/config"
+    let resp = http_get_text(cfg_url, opts, {}, cookies)
+    if !resp.ok {
+        return info
+    }
+
+    let tcap = regex.captures("\"title\"\\s*:\\s*\"([^\"]+)\"", resp.body).unwrap_or([])
+    if len(tcap) >= 2 {
+        info.title = tcap[1]
+    }
+    let mp4s = regex.find_all("https://[^\"\\s]+\\.mp4[^\"\\s]*", resp.body)
+    var idx = 0
+    for u in mp4s {
+        idx = idx + 1
+        var f = Format::empty()
+        f.format_id = "http-" + str(idx)
+        f.url = u
+        f.ext = "mp4"
+        f.vcodec = "h264"
+        f.acodec = "aac"
+        info.formats.push(f)
+    }
+    let hls = regex.find_all("https://[^\"\\s]+\\.m3u8[^\"\\s]*", resp.body)
+    for u in hls {
+        var f = Format::empty()
+        f.format_id = "hls"
+        f.url = u
+        f.ext = "mp4"
+        f.protocol = "m3u8_native"
+        f.vcodec = "h264"
+        f.acodec = "aac"
+        info.formats.push(f)
+        break
+    }
+    return info
+}
+
+fn is_reddit_url(url: str) -> bool {
+    let low = str.lower(url)
+    return str.contains(low, "reddit.com/") || str.contains(low, "redd.it/")
+}
+
+fn extract_reddit(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoInfo {
+    var info = VideoInfo::empty()
+    info.webpage_url = url
+    info.original_url = url
+    info.extractor = "reddit"
+    info.extractor_key = "Reddit"
+
+    let clean = str.split(url, "?")[0]
+    let json_url = clean + ".json"
+    let resp = http_get_text(json_url, opts, {}, cookies)
+    if !resp.ok {
+        return extract_generic(url, opts, cookies)
+    }
+
+    let tcap = regex.captures("\"title\"\\s*:\\s*\"([^\"]+)\"", resp.body).unwrap_or([])
+    if len(tcap) >= 2 {
+        info.title = tcap[1]
+    }
+    let icap = regex.captures("\"id\"\\s*:\\s*\"([a-z0-9]+)\"", resp.body).unwrap_or([])
+    if len(icap) >= 2 {
+        info.id = icap[1]
+    }
+    let hls_cap = regex.captures("\"hls_url\"\\s*:\\s*\"([^\"]+)\"", resp.body).unwrap_or([])
+    if len(hls_cap) >= 2 {
+        var hf = Format::empty()
+        hf.format_id = "hls"
+        hf.url = str.replace(hls_cap[1], "\\u0026", "&")
+        hf.ext = "mp4"
+        hf.protocol = "m3u8_native"
+        hf.vcodec = "h264"
+        hf.acodec = "aac"
+        info.formats.push(hf)
+    }
+    let fb_cap = regex.captures("\"fallback_url\"\\s*:\\s*\"([^\"]+)\"", resp.body).unwrap_or([])
+    if len(fb_cap) >= 2 {
+        var vf = Format::empty()
+        vf.format_id = "fallback"
+        vf.url = str.replace(fb_cap[1], "\\u0026", "&")
+        vf.ext = "mp4"
+        vf.vcodec = "h264"
+        vf.acodec = "none"
+        info.formats.push(vf)
+    }
+    return info
+}
+
+fn is_dailymotion_url(url: str) -> bool {
+    let low = str.lower(url)
+    return str.contains(low, "dailymotion.com/video/") || str.contains(low, "dai.ly/")
+}
+
+fn extract_dailymotion(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoInfo {
+    var info = VideoInfo::empty()
+    info.webpage_url = url
+    info.original_url = url
+    info.extractor = "dailymotion"
+    info.extractor_key = "Dailymotion"
+
+    let cap = regex.captures("(?:dailymotion\\.com/video/|dai\\.ly/)([A-Za-z0-9]+)", url).unwrap_or([])
+    if len(cap) < 2 {
+        return info
+    }
+    let vid = cap[1]
+    info.id = vid
+    let meta_url = "https://www.dailymotion.com/player/metadata/video/" + vid
+    let resp = http_get_text(meta_url, opts, {}, cookies)
+    if !resp.ok {
+        return info
+    }
+    let tcap = regex.captures("\"title\"\\s*:\\s*\"([^\"]+)\"", resp.body).unwrap_or([])
+    if len(tcap) >= 2 {
+        info.title = tcap[1]
+    }
+    let m3u8s = regex.find_all("https://[^\"\\s]+\\.m3u8[^\"\\s]*", resp.body)
+    for u in m3u8s {
+        var f = Format::empty()
+        f.format_id = "hls"
+        f.url = str.replace(u, "\\/", "/")
+        f.ext = "mp4"
+        f.protocol = "m3u8_native"
+        f.vcodec = "h264"
+        f.acodec = "aac"
+        info.formats.push(f)
+        break
+    }
+    return info
+}
+
+fn is_twitter_url(url: str) -> bool {
+    let low = str.lower(url)
+    return str.contains(low, "twitter.com/") || str.contains(low, "x.com/")
+}
+
+fn is_tiktok_url(url: str) -> bool {
+    return str.contains(str.lower(url), "tiktok.com/")
+}
+
+fn is_soundcloud_url(url: str) -> bool {
+    return str.contains(str.lower(url), "soundcloud.com/")
+}
+
+fn is_twitch_url(url: str) -> bool {
+    return str.contains(str.lower(url), "twitch.tv/")
+}
+
+fn extract_social(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoInfo {
+    if is_vimeo_url(url) {
+        return extract_vimeo(url, opts, cookies)
+    }
+    if is_reddit_url(url) {
+        return extract_reddit(url, opts, cookies)
+    }
+    if is_dailymotion_url(url) {
+        return extract_dailymotion(url, opts, cookies)
+    }
+    // TikTok, Twitter/X, SoundCloud, Twitch fall back to Generic HTML/JSON-LD/OG extractor
+    var info = extract_generic(url, opts, cookies)
+    if is_tiktok_url(url) {
+        info.extractor = "tiktok"
+        info.extractor_key = "TikTok"
+    } else if is_twitter_url(url) {
+        info.extractor = "twitter"
+        info.extractor_key = "Twitter"
+    } else if is_soundcloud_url(url) {
+        info.extractor = "soundcloud"
+        info.extractor_key = "SoundCloud"
+    } else if is_twitch_url(url) {
+        info.extractor = "twitch"
+        info.extractor_key = "Twitch"
+    }
+    return info
+}

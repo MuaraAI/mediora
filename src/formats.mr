@@ -1,0 +1,383 @@
+// Format selection, filtering, sorting & -F table formatter for Mediora (Apache-2.0)
+
+import "./types.mr"
+
+schema SelectedFormats {
+    ok: bool
+    error_message: str
+    formats: list[Format]
+    needs_merge: bool
+    merged_ext: str
+}
+
+fn format_score(f: Format) -> f32 {
+    var score: f32 = 0.0
+    if f.has_video() {
+        score = score + float(f.height) * 1000.0
+        score = score + f.fps * 10.0
+        if f.vbr > 0.0 {
+            score = score + f.vbr
+        } else {
+            score = score + f.tbr
+        }
+        if f.ext == "mp4" {
+            score = score + 50.0
+        } else if f.ext == "webm" {
+            score = score + 30.0
+        }
+        if f.has_audio() {
+            score = score + 20.0
+        }
+    } else if f.has_audio() {
+        if f.abr > 0.0 {
+            score = score + f.abr * 10.0
+        } else {
+            score = score + f.tbr * 10.0
+        }
+        if f.ext == "m4a" || f.ext == "opus" {
+            score = score + 25.0
+        }
+    }
+    score = score + float(f.quality)
+    return score
+}
+
+fn sort_formats_desc(formats: list[Format]) -> list[Format] {
+    var arr: list[Format] = []
+    for f in formats {
+        arr.push(f)
+    }
+    let n = len(arr)
+    for i in 0..n {
+        var j = i + 1
+        while j < n {
+            if format_score(arr[j]) > format_score(arr[i]) {
+                let tmp = arr[i]
+                arr[i] = arr[j]
+                arr[j] = tmp
+            }
+            j = j + 1
+        }
+    }
+    return arr
+}
+
+fn cmp_num(actual: f32, op: str, target: f32) -> bool {
+    if op == "<=" {
+        return actual <= target
+    }
+    if op == ">=" {
+        return actual >= target
+    }
+    if op == "<" {
+        return actual < target
+    }
+    if op == ">" {
+        return actual > target
+    }
+    if op == "!=" {
+        return actual != target
+    }
+    return actual == target
+}
+
+fn cmp_str(actual: str, op: str, target: str) -> bool {
+    if op == "!=" {
+        return actual != target
+    }
+    return actual == target
+}
+
+fn matches_single_filter(f: Format, flt: str) -> bool {
+    var op = "="
+    var parts: list[str] = []
+    if str.contains(flt, "<=") {
+        op = "<="
+        parts = str.split(flt, "<=")
+    } else if str.contains(flt, ">=") {
+        op = ">="
+        parts = str.split(flt, ">=")
+    } else if str.contains(flt, "!=") {
+        op = "!="
+        parts = str.split(flt, "!=")
+    } else if str.contains(flt, "<") {
+        op = "<"
+        parts = str.split(flt, "<")
+    } else if str.contains(flt, ">") {
+        op = ">"
+        parts = str.split(flt, ">")
+    } else if str.contains(flt, "=") {
+        op = "="
+        parts = str.split(flt, "=")
+    } else {
+        return true
+    }
+
+    if len(parts) < 2 {
+        return true
+    }
+    let key = str.trim(parts[0])
+    let val = str.trim(parts[1])
+
+    if key == "height" {
+        return cmp_num(float(f.height), op, float(val))
+    }
+    if key == "width" {
+        return cmp_num(float(f.width), op, float(val))
+    }
+    if key == "fps" {
+        return cmp_num(f.fps, op, float(val))
+    }
+    if key == "tbr" {
+        return cmp_num(f.tbr, op, float(val))
+    }
+    if key == "vbr" {
+        return cmp_num(f.vbr, op, float(val))
+    }
+    if key == "abr" {
+        return cmp_num(f.abr, op, float(val))
+    }
+    if key == "filesize" {
+        return cmp_num(float(f.filesize), op, float(val))
+    }
+    if key == "ext" {
+        return cmp_str(f.ext, op, val)
+    }
+    if key == "vcodec" {
+        return cmp_str(f.vcodec, op, val)
+    }
+    if key == "acodec" {
+        return cmp_str(f.acodec, op, val)
+    }
+    if key == "protocol" {
+        return cmp_str(f.protocol, op, val)
+    }
+    if key == "language" {
+        return cmp_str(f.language, op, val)
+    }
+    return true
+}
+
+fn filter_formats_by_brackets(formats: list[Format], token: str) -> list[Format] {
+    if !str.contains(token, "[") {
+        return formats
+    }
+    var cur = formats
+    let segs = str.split(token, "[")
+    for i in 1..len(segs) {
+        let seg = segs[i]
+        let end_parts = str.split(seg, "]")
+        if len(end_parts) > 0 {
+            let flt = str.trim(end_parts[0])
+            if len(flt) > 0 {
+                var next: list[Format] = []
+                for f in cur {
+                    if matches_single_filter(f, flt) {
+                        next.push(f)
+                    }
+                }
+                cur = next
+            }
+        }
+    }
+    return cur
+}
+
+fn strip_brackets(token: str) -> str {
+    let parts = str.split(token, "[")
+    return str.trim(parts[0])
+}
+
+fn select_single_atom(formats: list[Format], atom: str) -> list[Format] {
+    let filtered = filter_formats_by_brackets(formats, atom)
+    let sorted = sort_formats_desc(filtered)
+    let base = strip_brackets(atom)
+
+    if base == "best" || base == "b" {
+        for f in sorted {
+            if f.has_video() && f.has_audio() {
+                return [f]
+            }
+        }
+        if len(sorted) > 0 {
+            return [sorted[0]]
+        }
+        return []
+    }
+    if base == "worst" || base == "w" {
+        let n = len(sorted)
+        var i = n - 1
+        while i >= 0 {
+            if sorted[i].has_video() && sorted[i].has_audio() {
+                return [sorted[i]]
+            }
+            i = i - 1
+        }
+        if n > 0 {
+            return [sorted[n - 1]]
+        }
+        return []
+    }
+    if base == "bestvideo" || base == "bv" {
+        for f in sorted {
+            if f.is_video_only() {
+                return [f]
+            }
+        }
+        return []
+    }
+    if base == "bestvideo*" || base == "bv*" {
+        for f in sorted {
+            if f.has_video() {
+                return [f]
+            }
+        }
+        return []
+    }
+    if base == "bestaudio" || base == "ba" {
+        for f in sorted {
+            if f.is_audio_only() {
+                return [f]
+            }
+        }
+        return []
+    }
+    if base == "bestaudio*" || base == "ba*" {
+        for f in sorted {
+            if f.has_audio() {
+                return [f]
+            }
+        }
+        return []
+    }
+    if base == "worstvideo" || base == "wv" {
+        var i = len(sorted) - 1
+        while i >= 0 {
+            if sorted[i].is_video_only() {
+                return [sorted[i]]
+            }
+            i = i - 1
+        }
+        return []
+    }
+    if base == "worstaudio" || base == "wa" {
+        var i = len(sorted) - 1
+        while i >= 0 {
+            if sorted[i].is_audio_only() {
+                return [sorted[i]]
+            }
+            i = i - 1
+        }
+        return []
+    }
+
+    // Exact format_id match
+    for f in filtered {
+        if f.format_id == base {
+            return [f]
+        }
+    }
+    return []
+}
+
+fn select_formats(info: VideoInfo, spec: str, merge_ext: str) -> SelectedFormats {
+    if len(info.formats) == 0 {
+        return SelectedFormats {
+            ok: false,
+            error_message: "No formats available for " + info.id,
+            formats: [],
+            needs_merge: false,
+            merged_ext: ""
+        }
+    }
+
+    let alternatives = str.split(spec, "/")
+    for alt in alternatives {
+        let expr = str.trim(alt)
+        if str.contains(expr, "+") {
+            let pair = str.split(expr, "+")
+            if len(pair) == 2 {
+                let left = select_single_atom(info.formats, str.trim(pair[0]))
+                let right = select_single_atom(info.formats, str.trim(pair[1]))
+                if len(left) > 0 && len(right) > 0 {
+                    let vf = left[0]
+                    let af = right[0]
+                    if vf.format_id == af.format_id {
+                        return SelectedFormats {
+                            ok: true,
+                            error_message: "",
+                            formats: [vf],
+                            needs_merge: false,
+                            merged_ext: vf.ext
+                        }
+                    }
+                    var out_ext = merge_ext
+                    if len(out_ext) == 0 {
+                        if vf.ext == "webm" && (af.ext == "webm" || af.ext == "opus") {
+                            out_ext = "webm"
+                        } else if vf.ext == "mp4" && (af.ext == "m4a" || af.ext == "mp4" || af.ext == "aac") {
+                            out_ext = "mp4"
+                        } else {
+                            out_ext = "mkv"
+                        }
+                    }
+                    return SelectedFormats {
+                        ok: true,
+                        error_message: "",
+                        formats: [vf, af],
+                        needs_merge: true,
+                        merged_ext: out_ext
+                    }
+                }
+            }
+        } else {
+            let picked = select_single_atom(info.formats, expr)
+            if len(picked) > 0 {
+                return SelectedFormats {
+                    ok: true,
+                    error_message: "",
+                    formats: picked,
+                    needs_merge: false,
+                    merged_ext: picked[0].ext
+                }
+            }
+        }
+    }
+
+    return SelectedFormats {
+        ok: false,
+        error_message: "Requested format is not available: " + spec,
+        formats: [],
+        needs_merge: false,
+        merged_ext: ""
+    }
+}
+
+fn pad_right(s: str, width: i64) -> str {
+    var out = s
+    while len(out) < width {
+        out = out + " "
+    }
+    return out
+}
+
+fn format_table(info: VideoInfo) -> str {
+    var lines: list[str] = []
+    lines.push("[info] Available formats for " + info.id + ":")
+    lines.push("ID       EXT   RESOLUTION |   FPS |   TBR | PROTO | VCODEC       ACODEC       | MORE INFO")
+    lines.push("------------------------------------------------------------------------------------------")
+    let sorted = sort_formats_desc(info.formats)
+    for f in sorted {
+        let id_col = pad_right(f.format_id, 8)
+        let ext_col = pad_right(f.ext, 5)
+        let res_col = pad_right(f.resolution_str(), 10)
+        let fps_col = pad_right(str(int(f.fps)), 5)
+        let tbr_col = pad_right(str(int(f.tbr)) + "k", 5)
+        let proto_col = pad_right(f.protocol, 5)
+        let vc_col = pad_right(f.vcodec, 12)
+        let ac_col = pad_right(f.acodec, 12)
+        let line = id_col + " " + ext_col + " " + res_col + " | " + fps_col + " | " + tbr_col + " | " + proto_col + " | " + vc_col + " " + ac_col + " | " + f.format_note
+        lines.push(line)
+    }
+    return str.join(lines, "\n")
+}

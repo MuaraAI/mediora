@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" width="280" height="64" role="img" aria-label="Mediora logo">
+  <rect width="64" height="64" rx="14" fill="#0F1115"/>
+  <rect x="1" y="1" width="62" height="62" rx="13" fill="none" stroke="#3B4250" stroke-width="1.5"/>
+  <!-- Converging Muara streams into Play/Download arrow -->
+  <path d="M12 18 C22 18, 24 27, 30 32" fill="none" stroke="#2DC49A" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M12 46 C22 46, 24 37, 30 32" fill="none" stroke="#2DC49A" stroke-width="3.5" stroke-linecap="round" opacity="0.72"/>
+  <path d="M30 20 L52 32 L30 44 Z" fill="#2DC49A"/>
+  <!-- Wordmark -->
+  <text x="80" y="42" font-family="'Plus Jakarta Sans', system-ui, -apple-system, sans-serif" font-size="30" font-weight="700" letter-spacing="-0.03em" fill="#F0EEE9">mediora</text>
+  <text x="206" y="42" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12" font-weight="600" fill="#2DC49A">v0.5.0</text>
+</svg>

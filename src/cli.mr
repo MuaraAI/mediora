@@ -1,0 +1,332 @@
+// CLI argument parser & help text for Mediora (Apache-2.0)
+
+import "./types.mr"
+
+fn mediora_version() -> str {
+    return "0.5.0"
+}
+
+fn help_text() -> str {
+    return "Usage: mediora [OPTIONS] URL [URL...]\n\n" +
+        "General Options:\n" +
+        "  -h, --help                     Print this help text and exit\n" +
+        "  --version                      Print program version and exit\n" +
+        "  -i, --ignore-errors            Ignore download and postprocessing errors\n" +
+        "  -a, --batch-file FILE          File containing URLs to download\n\n" +
+        "Video Selection:\n" +
+        "  -I, --playlist-items ITEM_SPEC Comma separated playlist_index of the items\n" +
+        "  --playlist-start NUMBER        Playlist video to start at (default 1)\n" +
+        "  --playlist-end NUMBER          Playlist video to end at\n" +
+        "  --max-downloads NUMBER         Abort after downloading NUMBER files\n" +
+        "  --no-playlist                  Download only the video, if URL refers to a playlist\n" +
+        "  --yes-playlist                 Download the playlist, if URL refers to a playlist\n" +
+        "  --match-filter FILTER          Generic video filter\n" +
+        "  --download-archive FILE        Download only videos not listed in archive file\n\n" +
+        "Download Options:\n" +
+        "  -N, --concurrent-fragments N   Number of fragments to download concurrently (default 4)\n" +
+        "  -R, --retries RETRIES          Number of retries (default 10)\n" +
+        "  -r, --limit-rate RATE          Maximum download rate in bytes per second\n" +
+        "  -c, --continue                 Resume partially downloaded files (default)\n" +
+        "  -w, --no-overwrites            Do not overwrite any files\n\n" +
+        "Filesystem Options:\n" +
+        "  -o, --output TEMPLATE          Output filename template\n" +
+        "  -P, --paths PATH               The paths where the files should be downloaded\n" +
+        "  --restrict-filenames           Restrict filenames to only ASCII characters\n\n" +
+        "Network Options:\n" +
+        "  --proxy URL                    Use the specified HTTP/HTTPS/SOCKS proxy\n" +
+        "  --cookies FILE                 Netscape formatted file to read cookies from\n" +
+        "  --user-agent UA                Specify a custom user agent\n" +
+        "  --referer URL                  Specify a custom referer\n" +
+        "  --add-header FIELD:VALUE       Specify a custom HTTP header\n\n" +
+        "Verbosity & Simulation Options:\n" +
+        "  -q, --quiet                    Activate quiet mode\n" +
+        "  -v, --verbose                  Print various debugging information\n" +
+        "  --no-warnings                  Ignore warnings\n" +
+        "  -s, --simulate                 Do not download the video\n" +
+        "  -j, --dump-json                Simulate, quiet but print JSON information\n" +
+        "  -J, --dump-single-json         Simulate, quiet but print JSON for each URL/playlist\n" +
+        "  -g, --get-url                  Simulate, quiet but print URL\n" +
+        "  -e, --get-title                Simulate, quiet but print title\n" +
+        "  --get-id                       Simulate, quiet but print id\n" +
+        "  --get-filename                 Simulate, quiet but print output filename\n" +
+        "  --get-format                   Simulate, quiet but print output format\n\n" +
+        "Video Format Options:\n" +
+        "  -f, --format FORMAT            Video format code (default: bv*+ba/b)\n" +
+        "  -S, --format-sort SORTORDER    Sort the formats by the fields given\n" +
+        "  -F, --list-formats             List available formats of each video\n" +
+        "  --merge-output-format FORMAT   Containers that may be used when merging (mp4, mkv, webm)\n\n" +
+        "Subtitle & Thumbnail Options:\n" +
+        "  --write-subs                   Write subtitle file\n" +
+        "  --write-auto-subs              Write automatically generated subtitle file\n" +
+        "  --sub-langs LANGS              Languages of the subtitles to download\n" +
+        "  --write-info-json              Write video metadata to a .info.json file\n" +
+        "  --write-thumbnail              Write thumbnail image to disk\n\n" +
+        "Post-Processing Options:\n" +
+        "  -x, --extract-audio            Convert video files to audio-only files\n" +
+        "  --audio-format FORMAT          Audio format: best, mp3, m4a, opus, flac, wav, aac\n" +
+        "  --audio-quality QUALITY        Specify ffmpeg audio quality (0..10, default 5)\n" +
+        "  --embed-thumbnail              Embed thumbnail in the audio/video\n" +
+        "  --embed-metadata               Embed metadata to the video file\n"
+}
+
+fn parse_header_pair(raw: str) -> list[str] {
+    var parts = str.split(raw, ":")
+    if len(parts) < 2 {
+        return []
+    }
+    let key = str.trim(parts[0])
+    var val_parts: list[str] = []
+    for i in 1..len(parts) {
+        val_parts.push(parts[i])
+    }
+    let val = str.trim(str.join(val_parts, ":"))
+    return [key, val]
+}
+
+fn split_eq_arg(arg: str) -> list[str] {
+    var parts = str.split(arg, "=")
+    if len(parts) < 2 {
+        return [arg, ""]
+    }
+    let flag = parts[0]
+    var rest: list[str] = []
+    for i in 1..len(parts) {
+        rest.push(parts[i])
+    }
+    return [flag, str.join(rest, "=")]
+}
+
+fn parse_args(args: list[str]) -> ParseResult {
+    var opts = Options::default()
+    var i = 0
+    let n = len(args)
+    var after_double_dash = false
+
+    while i < n {
+        let raw_arg = args[i]
+        if after_double_dash {
+            opts.urls.push(raw_arg)
+            i = i + 1
+            continue
+        }
+
+        if raw_arg == "--" {
+            after_double_dash = true
+            i = i + 1
+            continue
+        }
+
+        if !str.starts_with(raw_arg, "-") || raw_arg == "-" {
+            opts.urls.push(raw_arg)
+            i = i + 1
+            continue
+        }
+
+        var flag = raw_arg
+        var inline_val = ""
+        var has_inline = false
+        if str.starts_with(raw_arg, "--") && str.contains(raw_arg, "=") {
+            let pair = split_eq_arg(raw_arg)
+            flag = pair[0]
+            inline_val = pair[1]
+            has_inline = true
+        }
+
+        if flag == "-h" || flag == "--help" {
+            opts.print_help = true
+            i = i + 1
+        } else if flag == "--version" {
+            opts.print_version = true
+            i = i + 1
+        } else if flag == "-q" || flag == "--quiet" {
+            opts.quiet = true
+            i = i + 1
+        } else if flag == "-v" || flag == "--verbose" {
+            opts.verbose = true
+            i = i + 1
+        } else if flag == "--no-warnings" {
+            opts.no_warnings = true
+            i = i + 1
+        } else if flag == "-s" || flag == "--simulate" {
+            opts.simulate = true
+            i = i + 1
+        } else if flag == "-F" || flag == "--list-formats" {
+            opts.list_formats = true
+            i = i + 1
+        } else if flag == "-j" || flag == "--dump-json" {
+            opts.dump_json = true
+            opts.simulate = true
+            opts.quiet = true
+            i = i + 1
+        } else if flag == "-J" || flag == "--dump-single-json" {
+            opts.dump_single_json = true
+            opts.simulate = true
+            opts.quiet = true
+            i = i + 1
+        } else if flag == "-g" || flag == "--get-url" {
+            opts.get_url = true
+            opts.simulate = true
+            opts.quiet = true
+            i = i + 1
+        } else if flag == "-e" || flag == "--get-title" {
+            opts.get_title = true
+            opts.simulate = true
+            opts.quiet = true
+            i = i + 1
+        } else if flag == "--get-id" {
+            opts.get_id = true
+            opts.simulate = true
+            opts.quiet = true
+            i = i + 1
+        } else if flag == "--get-filename" {
+            opts.get_filename = true
+            opts.simulate = true
+            opts.quiet = true
+            i = i + 1
+        } else if flag == "--get-format" {
+            opts.get_format = true
+            opts.simulate = true
+            opts.quiet = true
+            i = i + 1
+        } else if flag == "-x" || flag == "--extract-audio" {
+            opts.extract_audio = true
+            i = i + 1
+        } else if flag == "--no-playlist" {
+            opts.no_playlist = true
+            i = i + 1
+        } else if flag == "--yes-playlist" {
+            opts.yes_playlist = true
+            i = i + 1
+        } else if flag == "--write-subs" {
+            opts.write_subs = true
+            i = i + 1
+        } else if flag == "--write-auto-subs" {
+            opts.write_auto_subs = true
+            i = i + 1
+        } else if flag == "--write-info-json" {
+            opts.write_info_json = true
+            i = i + 1
+        } else if flag == "--write-thumbnail" {
+            opts.write_thumbnail = true
+            i = i + 1
+        } else if flag == "--embed-thumbnail" {
+            opts.embed_thumbnail = true
+            i = i + 1
+        } else if flag == "--embed-metadata" {
+            opts.embed_metadata = true
+            i = i + 1
+        } else if flag == "--restrict-filenames" {
+            opts.restrict_filenames = true
+            i = i + 1
+        } else if flag == "-w" || flag == "--no-overwrites" {
+            opts.no_overwrites = true
+            i = i + 1
+        } else if flag == "-c" || flag == "--continue" {
+            opts.continue_dl = true
+            i = i + 1
+        } else if flag == "-i" || flag == "--ignore-errors" {
+            opts.ignore_errors = true
+            i = i + 1
+        } else if flag == "-f" || flag == "--format" ||
+                  flag == "-S" || flag == "--format-sort" ||
+                  flag == "-o" || flag == "--output" ||
+                  flag == "-P" || flag == "--paths" ||
+                  flag == "--audio-format" ||
+                  flag == "--audio-quality" ||
+                  flag == "--merge-output-format" ||
+                  flag == "-I" || flag == "--playlist-items" ||
+                  flag == "--playlist-start" ||
+                  flag == "--playlist-end" ||
+                  flag == "--max-downloads" ||
+                  flag == "--sub-langs" ||
+                  flag == "-N" || flag == "--concurrent-fragments" ||
+                  flag == "-R" || flag == "--retries" ||
+                  flag == "-r" || flag == "--limit-rate" ||
+                  flag == "--proxy" ||
+                  flag == "--cookies" ||
+                  flag == "--user-agent" ||
+                  flag == "--referer" ||
+                  flag == "--add-header" ||
+                  flag == "-a" || flag == "--batch-file" ||
+                  flag == "--match-filter" ||
+                  flag == "--download-archive" {
+            var val = inline_val
+            if !has_inline {
+                if i + 1 >= n {
+                    return ParseResult {
+                        ok: false,
+                        error_message: "Option " + flag + " requires an argument",
+                        options: opts
+                    }
+                }
+                val = args[i + 1]
+                i = i + 2
+            } else {
+                i = i + 1
+            }
+
+            if flag == "-f" || flag == "--format" {
+                opts.format = val
+            } else if flag == "-S" || flag == "--format-sort" {
+                opts.format_sort = val
+            } else if flag == "-o" || flag == "--output" {
+                opts.output_template = val
+            } else if flag == "-P" || flag == "--paths" {
+                opts.paths_home = val
+            } else if flag == "--audio-format" {
+                opts.audio_format = val
+            } else if flag == "--audio-quality" {
+                opts.audio_quality = val
+            } else if flag == "--merge-output-format" {
+                opts.merge_output_format = val
+            } else if flag == "-I" || flag == "--playlist-items" {
+                opts.playlist_items = val
+            } else if flag == "--playlist-start" {
+                opts.playlist_start = int(val)
+            } else if flag == "--playlist-end" {
+                opts.playlist_end = int(val)
+            } else if flag == "--max-downloads" {
+                opts.max_downloads = int(val)
+            } else if flag == "--sub-langs" {
+                opts.sub_langs = val
+            } else if flag == "-N" || flag == "--concurrent-fragments" {
+                opts.concurrent_fragments = int(val)
+            } else if flag == "-R" || flag == "--retries" {
+                opts.retries = int(val)
+            } else if flag == "-r" || flag == "--limit-rate" {
+                opts.rate_limit = int(val)
+            } else if flag == "--proxy" {
+                opts.proxy = val
+            } else if flag == "--cookies" {
+                opts.cookies_file = val
+            } else if flag == "--user-agent" {
+                opts.user_agent = val
+            } else if flag == "--referer" {
+                opts.referer = val
+            } else if flag == "--add-header" {
+                let kv = parse_header_pair(val)
+                if len(kv) == 2 {
+                    opts.headers[kv[0]] = kv[1]
+                }
+            } else if flag == "-a" || flag == "--batch-file" {
+                opts.batch_file = val
+            } else if flag == "--match-filter" {
+                opts.match_filter = val
+            } else if flag == "--download-archive" {
+                opts.download_archive = val
+            }
+        } else {
+            return ParseResult {
+                ok: false,
+                error_message: "Unknown option: " + raw_arg,
+                options: opts
+            }
+        }
+    }
+
+    return ParseResult {
+        ok: true,
+        error_message: "",
+        options: opts
+    }
+}

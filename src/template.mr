@@ -1,0 +1,202 @@
+// Output template engine & filename sanitization for Mediora (Apache-2.0)
+
+import "./types.mr"
+
+fn is_ascii_alnum(b: i64) -> bool {
+    return (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+fn sanitize_filename(name: str, restrict: bool) -> str {
+    var out: list[str] = []
+    let n = len(name)
+    for i in 0..n {
+        let b = str.byte_at(name, i)
+        if restrict {
+            if is_ascii_alnum(b) || b == 45 || b == 46 || b == 95 {
+                out.push(str.from_byte(b))
+            } else if b == 32 {
+                out.push("_")
+            }
+        } else {
+            // Replace characters unsafe on POSIX/Windows filesystems: / \ : * ? " < > | \0
+            if b == 47 || b == 92 || b == 58 || b == 42 || b == 63 || b == 34 || b == 60 || b == 62 || b == 124 || b == 0 {
+                out.push("_")
+            } else if b < 32 {
+                out.push("_")
+            } else {
+                out.push(str.from_byte(b))
+            }
+        }
+    }
+    var joined = str.trim(str.join(out, ""))
+    if len(joined) == 0 {
+        return "video"
+    }
+    return joined
+}
+
+fn pad_int(val: i64, width: i64) -> str {
+    var s = str(val)
+    while len(s) < width {
+        s = "0" + s
+    }
+    return s
+}
+
+fn resolve_field(field: str, info: VideoInfo, fmt: Format, autonumber: i64) -> str {
+    if field == "id" {
+        return info.id
+    }
+    if field == "title" {
+        return info.title
+    }
+    if field == "ext" {
+        if len(fmt.ext) > 0 {
+            return fmt.ext
+        }
+        return info.ext
+    }
+    if field == "uploader" {
+        return info.uploader
+    }
+    if field == "uploader_id" {
+        return info.uploader_id
+    }
+    if field == "channel" {
+        return info.channel
+    }
+    if field == "channel_id" {
+        return info.channel_id
+    }
+    if field == "upload_date" {
+        return info.upload_date
+    }
+    if field == "duration" {
+        return str(int(info.duration))
+    }
+    if field == "view_count" {
+        return str(info.view_count)
+    }
+    if field == "like_count" {
+        return str(info.like_count)
+    }
+    if field == "extractor" {
+        return info.extractor
+    }
+    if field == "extractor_key" {
+        return info.extractor_key
+    }
+    if field == "format_id" {
+        return fmt.format_id
+    }
+    if field == "resolution" {
+        return fmt.resolution_str()
+    }
+    if field == "width" {
+        return str(fmt.width)
+    }
+    if field == "height" {
+        return str(fmt.height)
+    }
+    if field == "vcodec" {
+        return fmt.vcodec
+    }
+    if field == "acodec" {
+        return fmt.acodec
+    }
+    if field == "playlist_title" || field == "playlist" {
+        return info.playlist_title
+    }
+    if field == "playlist_id" {
+        return info.playlist_id
+    }
+    if field == "playlist_index" {
+        return pad_int(info.playlist_index, 2)
+    }
+    if field == "playlist_count" {
+        return str(info.playlist_count)
+    }
+    if field == "autonumber" {
+        return pad_int(autonumber, 5)
+    }
+    if field == "webpage_url" {
+        return info.webpage_url
+    }
+    return ""
+}
+
+fn eval_token(expr: str, info: VideoInfo, fmt: Format, autonumber: i64, restrict: bool) -> str {
+    // Support fallback syntax %(a|b|c)s
+    let alts = str.split(expr, "|")
+    for alt in alts {
+        let key = str.trim(alt)
+        let val = resolve_field(key, info, fmt, autonumber)
+        if len(val) > 0 {
+            return sanitize_filename(val, restrict)
+        }
+    }
+    return "NA"
+}
+
+fn render_output_template(tmpl: str, info: VideoInfo, fmt: Format, autonumber: i64, restrict: bool) -> str {
+    var out: list[str] = []
+    let n = len(tmpl)
+    var i = 0
+    while i < n {
+        if i + 1 < n && str.byte_at(tmpl, i) == 37 && str.byte_at(tmpl, i + 1) == 40 {
+            // Found "%("
+            var close_idx = -1
+            var j = i + 2
+            while j + 1 < n {
+                if str.byte_at(tmpl, j) == 41 && str.byte_at(tmpl, j + 1) == 115 {
+                    close_idx = j
+                    break
+                }
+                j = j + 1
+            }
+            if close_idx != -1 {
+                let expr = str.slice(tmpl, i + 2, close_idx)
+                out.push(eval_token(expr, info, fmt, autonumber, restrict))
+                i = close_idx + 2
+                continue
+            }
+        }
+        out.push(str.from_byte(str.byte_at(tmpl, i)))
+        i = i + 1
+    }
+    return str.join(out, "")
+}
+
+fn join_path(base: str, child: str) -> str {
+    if len(base) == 0 || base == "." {
+        return child
+    }
+    if str.ends_with(base, "/") {
+        return base + child
+    }
+    return base + "/" + child
+}
+
+fn dir_name(p: str) -> str {
+    let parts = str.split(p, "/")
+    if len(parts) <= 1 {
+        return "."
+    }
+    var prefix: list[str] = []
+    for i in 0..(len(parts) - 1) {
+        prefix.push(parts[i])
+    }
+    let d = str.join(prefix, "/")
+    if len(d) == 0 {
+        return "/"
+    }
+    return d
+}
+
+fn build_output_path(opts: Options, info: VideoInfo, fmt: Format, autonumber: i64) -> str {
+    let rendered = render_output_template(opts.output_template, info, fmt, autonumber, opts.restrict_filenames)
+    if opts.paths_home == "." || len(opts.paths_home) == 0 {
+        return rendered
+    }
+    return join_path(opts.paths_home, rendered)
+}

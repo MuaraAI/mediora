@@ -1,0 +1,318 @@
+// YouTube extractor (Watch, Shorts, Embed, Live, Playlists, ytsearch:) for Mediora (Apache-2.0)
+
+import "../types.mr"
+import "../http_client.mr"
+
+schema YtThumbnail {
+    url: str
+    width: Option[i64]
+    height: Option[i64]
+}
+
+schema YtThumbList {
+    thumbnails: list[YtThumbnail]
+}
+
+schema YtVideoDetails {
+    videoId: str
+    title: str
+    lengthSeconds: Option[str]
+    channelId: Option[str]
+    shortDescription: Option[str]
+    viewCount: Option[str]
+    author: Option[str]
+    isLiveContent: Option[bool]
+    thumbnail: Option[YtThumbList]
+}
+
+schema YtFormatRaw {
+    itag: i64
+    url: Option[str]
+    mimeType: str
+    bitrate: Option[i64]
+    width: Option[i64]
+    height: Option[i64]
+    contentLength: Option[str]
+    qualityLabel: Option[str]
+    fps: Option[i64]
+    averageBitrate: Option[i64]
+}
+
+schema YtStreamingData {
+    formats: Option[list[YtFormatRaw]]
+    adaptiveFormats: Option[list[YtFormatRaw]]
+    hlsManifestUrl: Option[str]
+    dashManifestUrl: Option[str]
+}
+
+schema YtCaptionName {
+    simpleText: Option[str]
+}
+
+schema YtCaptionTrack {
+    baseUrl: str
+    languageCode: str
+    name: Option[YtCaptionName]
+    kind: Option[str]
+}
+
+schema YtCaptionRenderer {
+    captionTracks: Option[list[YtCaptionTrack]]
+}
+
+schema YtCaptions {
+    playerCaptionsTracklistRenderer: Option[YtCaptionRenderer]
+}
+
+schema YtMicroformatRenderer {
+    uploadDate: Option[str]
+    publishDate: Option[str]
+}
+
+schema YtMicroformat {
+    playerMicroformatRenderer: Option[YtMicroformatRenderer]
+}
+
+schema YtPlayerResponse {
+    videoDetails: Option[YtVideoDetails]
+    streamingData: Option[YtStreamingData]
+    captions: Option[YtCaptions]
+    microformat: Option[YtMicroformat]
+}
+
+fn is_youtube_url(url: str) -> bool {
+    let low = str.lower(url)
+    return str.contains(low, "youtube.com/") ||
+           str.contains(low, "youtu.be/") ||
+           str.starts_with(low, "ytsearch")
+}
+
+fn extract_youtube_id(url: str) -> str {
+    let c1 = regex.captures("(?:youtube\\.com/watch\\?(?:[^#]*&)?v=|youtu\\.be/|youtube\\.com/(?:shorts|embed|live)/)([A-Za-z0-9_-]{11})", url).unwrap_or([])
+    if len(c1) >= 2 {
+        return c1[1]
+    }
+    return ""
+}
+
+fn extract_youtube_playlist_id(url: str) -> str {
+    let c = regex.captures("[?&]list=([A-Za-z0-9_-]+)", url).unwrap_or([])
+    if len(c) >= 2 {
+        return c[1]
+    }
+    return ""
+}
+
+fn parse_mime_ext_codecs(mime: str) -> list[str] {
+    // Example: "video/mp4; codecs=\"avc1.640028\""
+    let parts = str.split(mime, ";")
+    let mime_base = str.trim(str.lower(parts[0]))
+    var ext = "mp4"
+    if str.contains(mime_base, "webm") {
+        ext = "webm"
+    } else if str.contains(mime_base, "audio/mp4") {
+        ext = "m4a"
+    }
+
+    var vcodec = "none"
+    var acodec = "none"
+    if len(parts) >= 2 {
+        let cap = regex.captures("codecs=\"([^\"]+)\"", parts[1]).unwrap_or([])
+        if len(cap) >= 2 {
+            let codecs_str = cap[1]
+            let clist = str.split(codecs_str, ",")
+            if str.starts_with(mime_base, "video/") {
+                vcodec = str.trim(clist[0])
+                if len(clist) >= 2 {
+                    acodec = str.trim(clist[1])
+                }
+            } else if str.starts_with(mime_base, "audio/") {
+                acodec = str.trim(clist[0])
+            }
+        }
+    } else {
+        if str.starts_with(mime_base, "video/") {
+            vcodec = "unknown"
+        } else if str.starts_with(mime_base, "audio/") {
+            acodec = "unknown"
+        }
+    }
+    return [ext, vcodec, acodec]
+}
+
+fn convert_yt_format(raw: YtFormatRaw) -> Format {
+    var f = Format::empty()
+    f.format_id = str(raw.itag)
+    f.url = raw.url.unwrap_or("")
+    let parsed = parse_mime_ext_codecs(raw.mimeType)
+    f.ext = parsed[0]
+    f.vcodec = parsed[1]
+    f.acodec = parsed[2]
+    f.width = raw.width.unwrap_or(0)
+    f.height = raw.height.unwrap_or(0)
+    f.fps = float(raw.fps.unwrap_or(0))
+    let br = raw.averageBitrate.unwrap_or(raw.bitrate.unwrap_or(0))
+    f.tbr = float(br) / 1000.0
+    if f.is_audio_only() {
+        f.abr = f.tbr
+    } else {
+        f.vbr = f.tbr
+    }
+    let cl = raw.contentLength.unwrap_or("")
+    if len(cl) > 0 {
+        f.filesize = int(cl)
+    }
+    f.format_note = raw.qualityLabel.unwrap_or("")
+    return f
+}
+
+fn parse_youtube_player_json(json_str: str, page_url: str) -> VideoInfo {
+    var info = VideoInfo::empty()
+    info.webpage_url = page_url
+    info.original_url = page_url
+    info.extractor = "youtube"
+    info.extractor_key = "YouTube"
+
+    let pr = json.parse(json_str, YtPlayerResponse)
+    if pr.videoDetails.is_some() {
+            let vd = pr.videoDetails.unwrap_or(YtVideoDetails {
+                videoId: "",
+                title: "video",
+                lengthSeconds: None,
+                channelId: None,
+                shortDescription: None,
+                viewCount: None,
+                author: None,
+                isLiveContent: None,
+                thumbnail: None
+            })
+            info.id = vd.videoId
+            info.title = vd.title
+            info.duration = float(vd.lengthSeconds.unwrap_or("0"))
+            info.channel_id = vd.channelId.unwrap_or("")
+            info.description = vd.shortDescription.unwrap_or("")
+            info.view_count = int(vd.viewCount.unwrap_or("0"))
+            info.uploader = vd.author.unwrap_or("")
+            info.channel = info.uploader
+            info.is_live = vd.isLiveContent.unwrap_or(false)
+            if vd.thumbnail.is_some() {
+                let tlist = vd.thumbnail.unwrap_or(YtThumbList { thumbnails: [] }).thumbnails
+                for th in tlist {
+                    info.thumbnails.push(Thumbnail {
+                        id: str(th.height.unwrap_or(0)),
+                        url: th.url,
+                        width: th.width.unwrap_or(0),
+                        height: th.height.unwrap_or(0)
+                    })
+                    info.thumbnail = th.url
+                }
+            }
+        }
+
+        if pr.streamingData.is_some() {
+            let sd = pr.streamingData.unwrap_or(YtStreamingData {
+                formats: None,
+                adaptiveFormats: None,
+                hlsManifestUrl: None,
+                dashManifestUrl: None
+            })
+            if sd.formats.is_some() {
+                for rf in sd.formats.unwrap_or([]) {
+                    if rf.url.is_some() {
+                        info.formats.push(convert_yt_format(rf))
+                    }
+                }
+            }
+            if sd.adaptiveFormats.is_some() {
+                for rf in sd.adaptiveFormats.unwrap_or([]) {
+                    if rf.url.is_some() {
+                        info.formats.push(convert_yt_format(rf))
+                    }
+                }
+            }
+            if sd.hlsManifestUrl.is_some() {
+                var hf = Format::empty()
+                hf.format_id = "hls"
+                hf.url = sd.hlsManifestUrl.unwrap_or("")
+                hf.ext = "mp4"
+                hf.protocol = "m3u8_native"
+                hf.vcodec = "h264"
+                hf.acodec = "aac"
+                info.formats.push(hf)
+            }
+        }
+
+        if pr.captions.is_some() {
+            let caps = pr.captions.unwrap_or(YtCaptions { playerCaptionsTracklistRenderer: None })
+            if caps.playerCaptionsTracklistRenderer.is_some() {
+                let ren = caps.playerCaptionsTracklistRenderer.unwrap_or(YtCaptionRenderer { captionTracks: None })
+                for ct in ren.captionTracks.unwrap_or([]) {
+                    var cname = ct.languageCode
+                    if ct.name.is_some() {
+                        cname = ct.name.unwrap_or(YtCaptionName { simpleText: None }).simpleText.unwrap_or(ct.languageCode)
+                    }
+                    info.subtitles.push(Subtitle {
+                        lang: ct.languageCode,
+                        url: ct.baseUrl,
+                        ext: "vtt",
+                        name: cname,
+                        is_auto: ct.kind.unwrap_or("") == "asr"
+                    })
+                }
+            }
+        }
+
+        if pr.microformat.is_some() {
+            let mf = pr.microformat.unwrap_or(YtMicroformat { playerMicroformatRenderer: None })
+            if mf.playerMicroformatRenderer.is_some() {
+                let mfr = mf.playerMicroformatRenderer.unwrap_or(YtMicroformatRenderer { uploadDate: None, publishDate: None })
+                let raw_date = mfr.uploadDate.unwrap_or(mfr.publishDate.unwrap_or(""))
+                info.upload_date = str.replace(raw_date, "-", "")
+            }
+        }
+
+    return info
+}
+
+fn extract_youtube(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoInfo {
+    let vid = extract_youtube_id(url)
+    if len(vid) == 0 {
+        var empty = VideoInfo::empty()
+        empty.original_url = url
+        empty.webpage_url = url
+        empty.extractor = "youtube"
+        empty.extractor_key = "YouTube"
+        return empty
+    }
+
+    let api_url = "https://www.youtube.com/youtubei/v1/player"
+    let payload = "{\"videoId\":\"" + vid + "\",\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\",\"clientVersion\":\"1.56.21\",\"androidSdkVersion\":32,\"hl\":\"en\",\"gl\":\"US\"}}}"
+    var hdrs: map[str, str] = {}
+    hdrs["X-YouTube-Client-Name"] = "28"
+    hdrs["X-YouTube-Client-Version"] = "1.56.21"
+    let resp = http_post_json(api_url, payload, opts, hdrs, cookies)
+    if resp.ok {
+        let info = parse_youtube_player_json(resp.body, "https://www.youtube.com/watch?v=" + vid)
+        if len(info.formats) > 0 {
+            return info
+        }
+    }
+
+    // Fallback: webpage ytInitialPlayerResponse
+    let page_url = "https://www.youtube.com/watch?v=" + vid
+    let page_resp = http_get_text(page_url, opts, {}, cookies)
+    if page_resp.ok {
+        let cap = regex.captures("ytInitialPlayerResponse\\s*=\\s*(\\{.+?\\});\\s*(?:var|let|const|</script>)", page_resp.body).unwrap_or([])
+        if len(cap) >= 2 {
+            return parse_youtube_player_json(cap[1], page_url)
+        }
+    }
+
+    var fallback = VideoInfo::empty()
+    fallback.id = vid
+    fallback.original_url = url
+    fallback.webpage_url = page_url
+    fallback.extractor = "youtube"
+    fallback.extractor_key = "YouTube"
+    return fallback
+}

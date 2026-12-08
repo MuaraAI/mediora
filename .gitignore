@@ -1,0 +1,9 @@
+mediora
+*.c
+*.o
+*.a
+*.so
+*.tmp
+.env
+mora.lock
+downloads/

@@ -1,0 +1,102 @@
+import "../src/types.mr"
+import "../src/template.mr"
+import "../src/formats.mr"
+
+fn sample_video_info() -> VideoInfo {
+    var info = VideoInfo::empty()
+    info.id = "dQw4w9WgXcQ"
+    info.title = "Hello: World / Test? Video*"
+    info.uploader = "Rick Astley"
+    info.ext = "mp4"
+    info.playlist_index = 3
+
+    var f1 = Format::empty()
+    f1.format_id = "18"
+    f1.ext = "mp4"
+    f1.vcodec = "avc1"
+    f1.acodec = "mp4a"
+    f1.width = 640
+    f1.height = 360
+    f1.fps = 30.0
+    f1.tbr = 500.0
+
+    var f2 = Format::empty()
+    f2.format_id = "137"
+    f2.ext = "mp4"
+    f2.vcodec = "avc1.640028"
+    f2.acodec = "none"
+    f2.width = 1920
+    f2.height = 1080
+    f2.fps = 60.0
+    f2.vbr = 4500.0
+    f2.tbr = 4500.0
+
+    var f3 = Format::empty()
+    f3.format_id = "251"
+    f3.ext = "webm"
+    f3.vcodec = "none"
+    f3.acodec = "opus"
+    f3.abr = 160.0
+    f3.tbr = 160.0
+
+    var f4 = Format::empty()
+    f4.format_id = "140"
+    f4.ext = "m4a"
+    f4.vcodec = "none"
+    f4.acodec = "mp4a.40.2"
+    f4.abr = 128.0
+    f4.tbr = 128.0
+
+    info.formats.push(f1)
+    info.formats.push(f2)
+    info.formats.push(f3)
+    info.formats.push(f4)
+    return info
+}
+
+test "v0.0.2 template rendering and sanitization" {
+    let info = sample_video_info()
+    let fmt = info.formats[0]
+
+    let out1 = render_output_template("%(title)s [%(id)s].%(ext)s", info, fmt, 1, false)
+    assert_eq(out1, "Hello_ World _ Test_ Video_ [dQw4w9WgXcQ].mp4")
+
+    let out2 = render_output_template("%(title)s.%(ext)s", info, fmt, 1, true)
+    assert_eq(out2, "Hello_World__Test_Video.mp4")
+
+    let out3 = render_output_template("%(channel|uploader)s-%(playlist_index)s-%(autonumber)s.%(ext)s", info, fmt, 7, false)
+    assert_eq(out3, "Rick Astley-03-00007.mp4")
+}
+
+test "v0.0.3 format selection bv*+ba/b and filters" {
+    let info = sample_video_info()
+
+    let sel1 = select_formats(info, "bv*+ba/b", "")
+    assert(sel1.ok)
+    assert(sel1.needs_merge)
+    assert_eq(len(sel1.formats), 2)
+    assert_eq(sel1.formats[0].format_id, "137")
+    assert_eq(sel1.formats[1].format_id, "251")
+    assert_eq(sel1.merged_ext, "mkv")
+
+    let sel2 = select_formats(info, "bv*[height<=720]+ba[ext=m4a]/b", "")
+    assert(sel2.ok)
+    assert(sel2.needs_merge)
+    assert_eq(sel2.formats[0].format_id, "18")
+    assert_eq(sel2.formats[1].format_id, "140")
+    assert_eq(sel2.merged_ext, "mp4")
+
+    let sel3 = select_formats(info, "best", "")
+    assert(sel3.ok)
+    assert(!sel3.needs_merge)
+    assert_eq(sel3.formats[0].format_id, "18")
+
+    let sel4 = select_formats(info, "140", "")
+    assert(sel4.ok)
+    assert_eq(sel4.formats[0].format_id, "140")
+
+    let table = format_table(info)
+    assert(str.contains(table, "137"))
+    assert(str.contains(table, "1920x1080"))
+    assert(str.contains(table, "opus"))
+}

@@ -1,0 +1,304 @@
+// Core data types for Mediora (Apache-2.0)
+
+schema Format {
+    format_id: str
+    url: str
+    ext: str
+    protocol: str
+    vcodec: str
+    acodec: str
+    width: i64
+    height: i64
+    fps: f32
+    tbr: f32
+    vbr: f32
+    abr: f32
+    filesize: i64
+    filesize_approx: i64
+    format_note: str
+    quality: i64
+    language: str
+    manifest_url: str
+    http_headers: map[str, str]
+}
+
+schema Subtitle {
+    lang: str
+    url: str
+    ext: str
+    name: str
+    is_auto: bool
+}
+
+schema Thumbnail {
+    id: str
+    url: str
+    width: i64
+    height: i64
+}
+
+schema Chapter {
+    title: str
+    start_time: f32
+    end_time: f32
+}
+
+schema VideoInfo {
+    id: str
+    title: str
+    description: str
+    uploader: str
+    uploader_id: str
+    channel: str
+    channel_id: str
+    upload_date: str
+    duration: f32
+    view_count: i64
+    like_count: i64
+    webpage_url: str
+    original_url: str
+    extractor: str
+    extractor_key: str
+    ext: str
+    thumbnail: str
+    is_live: bool
+    formats: list[Format]
+    subtitles: list[Subtitle]
+    thumbnails: list[Thumbnail]
+    chapters: list[Chapter]
+    entries: list[str]
+    is_playlist: bool
+    playlist_title: str
+    playlist_id: str
+    playlist_index: i64
+    playlist_count: i64
+    http_headers: map[str, str]
+}
+
+schema Options {
+    format: str
+    format_sort: str
+    output_template: str
+    paths_home: str
+    extract_audio: bool
+    audio_format: str
+    audio_quality: str
+    merge_output_format: str
+    list_formats: bool
+    dump_json: bool
+    dump_single_json: bool
+    simulate: bool
+    get_url: bool
+    get_title: bool
+    get_id: bool
+    get_filename: bool
+    get_format: bool
+    quiet: bool
+    verbose: bool
+    no_warnings: bool
+    no_playlist: bool
+    yes_playlist: bool
+    playlist_items: str
+    playlist_start: i64
+    playlist_end: i64
+    max_downloads: i64
+    write_subs: bool
+    write_auto_subs: bool
+    sub_langs: str
+    write_info_json: bool
+    write_thumbnail: bool
+    embed_thumbnail: bool
+    embed_metadata: bool
+    concurrent_fragments: i64
+    retries: i64
+    rate_limit: i64
+    proxy: str
+    cookies_file: str
+    user_agent: str
+    referer: str
+    headers: map[str, str]
+    restrict_filenames: bool
+    no_overwrites: bool
+    continue_dl: bool
+    ignore_errors: bool
+    batch_file: str
+    match_filter: str
+    download_archive: str
+    print_version: bool
+    print_help: bool
+    urls: list[str]
+}
+
+schema ParseResult {
+    ok: bool
+    error_message: str
+    options: Options
+}
+
+schema DownloadResult {
+    success: bool
+    id: str
+    title: str
+    filepath: str
+    bytes_downloaded: i64
+    elapsed_ms: i64
+    error_message: str
+}
+
+impl Options {
+    fn default() -> Options {
+        var hdrs: map[str, str] = {}
+        var url_list: list[str] = []
+        return Options {
+            format: "bv*+ba/b",
+            format_sort: "",
+            output_template: "%(title)s [%(id)s].%(ext)s",
+            paths_home: ".",
+            extract_audio: false,
+            audio_format: "best",
+            audio_quality: "5",
+            merge_output_format: "",
+            list_formats: false,
+            dump_json: false,
+            dump_single_json: false,
+            simulate: false,
+            get_url: false,
+            get_title: false,
+            get_id: false,
+            get_filename: false,
+            get_format: false,
+            quiet: false,
+            verbose: false,
+            no_warnings: false,
+            no_playlist: false,
+            yes_playlist: false,
+            playlist_items: "",
+            playlist_start: 1,
+            playlist_end: 0,
+            max_downloads: 0,
+            write_subs: false,
+            write_auto_subs: false,
+            sub_langs: "en",
+            write_info_json: false,
+            write_thumbnail: false,
+            embed_thumbnail: false,
+            embed_metadata: false,
+            concurrent_fragments: 4,
+            retries: 10,
+            rate_limit: 0,
+            proxy: "",
+            cookies_file: "",
+            user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            referer: "",
+            headers: hdrs,
+            restrict_filenames: false,
+            no_overwrites: false,
+            continue_dl: true,
+            ignore_errors: false,
+            batch_file: "",
+            match_filter: "",
+            download_archive: "",
+            print_version: false,
+            print_help: false,
+            urls: url_list
+        }
+    }
+}
+
+impl Format {
+    fn empty() -> Format {
+        var hdrs: map[str, str] = {}
+        return Format {
+            format_id: "",
+            url: "",
+            ext: "mp4",
+            protocol: "https",
+            vcodec: "none",
+            acodec: "none",
+            width: 0,
+            height: 0,
+            fps: 0.0,
+            tbr: 0.0,
+            vbr: 0.0,
+            abr: 0.0,
+            filesize: 0,
+            filesize_approx: 0,
+            format_note: "",
+            quality: 0,
+            language: "",
+            manifest_url: "",
+            http_headers: hdrs
+        }
+    }
+
+    fn has_video(self) -> bool {
+        return self.vcodec != "none" && len(self.vcodec) > 0
+    }
+
+    fn has_audio(self) -> bool {
+        return self.acodec != "none" && len(self.acodec) > 0
+    }
+
+    fn is_video_only(self) -> bool {
+        return self.has_video() && !self.has_audio()
+    }
+
+    fn is_audio_only(self) -> bool {
+        return !self.has_video() && self.has_audio()
+    }
+
+    fn resolution_str(self) -> str {
+        if self.width > 0 && self.height > 0 {
+            return str(self.width) + "x" + str(self.height)
+        }
+        if self.height > 0 {
+            return str(self.height) + "p"
+        }
+        if self.is_audio_only() {
+            return "audio only"
+        }
+        return "unknown"
+    }
+}
+
+impl VideoInfo {
+    fn empty() -> VideoInfo {
+        var fmts: list[Format] = []
+        var subs: list[Subtitle] = []
+        var thumbs: list[Thumbnail] = []
+        var chaps: list[Chapter] = []
+        var ents: list[str] = []
+        var hdrs: map[str, str] = {}
+        return VideoInfo {
+            id: "",
+            title: "video",
+            description: "",
+            uploader: "",
+            uploader_id: "",
+            channel: "",
+            channel_id: "",
+            upload_date: "",
+            duration: 0.0,
+            view_count: 0,
+            like_count: 0,
+            webpage_url: "",
+            original_url: "",
+            extractor: "generic",
+            extractor_key: "Generic",
+            ext: "mp4",
+            thumbnail: "",
+            is_live: false,
+            formats: fmts,
+            subtitles: subs,
+            thumbnails: thumbs,
+            chapters: chaps,
+            entries: ents,
+            is_playlist: false,
+            playlist_title: "",
+            playlist_id: "",
+            playlist_index: 1,
+            playlist_count: 1,
+            http_headers: hdrs
+        }
+    }
+}
