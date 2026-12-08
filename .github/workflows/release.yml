@@ -1,0 +1,204 @@
+name: Release (Linux / macOS / Windows)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.5.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x86_64
+            bin_name: mediora-linux-x86_64
+          - os: macos-latest
+            target: macos-arm64
+            bin_name: mediora-macos-arm64
+          - os: windows-latest
+            target: windows-x86_64
+            bin_name: mediora-windows-x86_64.exe
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Mora CLI (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/MuaraAI/Mora/main/install.sh | sh
+          echo "$HOME/.mora/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install Mora CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          irm https://raw.githubusercontent.com/MuaraAI/Mora/main/install.ps1 | iex
+          $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+          if ($userPath) {
+            $userPath -split ";" | Where-Object { $_ -ne "" } | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+          foreach ($d in @("$env:LOCALAPPDATA\Programs\Mora\bin", "$env:USERPROFILE\.mora\bin", "$env:USERPROFILE\.local\bin")) {
+            if (Test-Path (Join-Path $d "mora.exe")) {
+              $d | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            }
+          }
+
+      - name: Check, test, and build (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          mora --version
+          mora check src/main.mr
+          mora test tests/
+          mora build src/main.mr --native --portable -o ${{ matrix.bin_name }}
+          shasum -a 256 ${{ matrix.bin_name }} > ${{ matrix.bin_name }}.sha256
+
+          PKG_DIR="pkg-${{ matrix.target }}"
+          mkdir -p "$PKG_DIR"
+          cp ${{ matrix.bin_name }} "$PKG_DIR/mediora"
+          chmod +x "$PKG_DIR/mediora"
+          cp README.md LICENSE NOTICE "$PKG_DIR/"
+          cat <<'EOF' > "$PKG_DIR/install.sh"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          DEST="${HOME}/.local/bin"
+          mkdir -p "$DEST"
+          cp "$DIR/mediora" "$DEST/mediora"
+          chmod +x "$DEST/mediora"
+          echo "Installed mediora to $DEST/mediora"
+          "$DEST/mediora" --version
+          EOF
+          chmod +x "$PKG_DIR/install.sh"
+          tar -czf "mediora-${TAG}-${{ matrix.target }}.tar.gz" -C "$PKG_DIR" .
+          shasum -a 256 "mediora-${TAG}-${{ matrix.target }}.tar.gz" >> ${{ matrix.bin_name }}.sha256
+
+      - name: Check, test, and build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $TAG = "${{ inputs.tag || github.ref_name }}"
+          mora --version
+          mora check src/main.mr
+          mora test tests/
+          mora build src/main.mr -o ${{ matrix.bin_name }}
+          $h = (Get-FileHash -Algorithm SHA256 ${{ matrix.bin_name }}).Hash.ToLower()
+          "$h  ${{ matrix.bin_name }}" | Out-File -FilePath "${{ matrix.bin_name }}.sha256" -Encoding ascii
+
+          $PKG_DIR = "pkg-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path $PKG_DIR | Out-Null
+          Copy-Item ${{ matrix.bin_name }} "$PKG_DIR\mediora.exe"
+          Copy-Item README.md "$PKG_DIR\README.md"
+          Copy-Item LICENSE "$PKG_DIR\LICENSE"
+          Copy-Item NOTICE "$PKG_DIR\NOTICE"
+          @"
+          @echo off
+          setlocal
+          set "DEST=%LOCALAPPDATA%\Programs\Mediora\bin"
+          if not exist "%DEST%" mkdir "%DEST%"
+          copy /Y "%~dp0mediora.exe" "%DEST%\mediora.exe" >nul
+          echo Installed mediora.exe to %DEST%\mediora.exe
+          echo Add %DEST% to your PATH, then run: mediora --version
+          pause
+          "@ | Out-File -FilePath "$PKG_DIR\Install.cmd" -Encoding ascii
+          $ZIP = "mediora-$TAG-${{ matrix.target }}.zip"
+          Compress-Archive -Path "$PKG_DIR\*" -DestinationPath $ZIP -Force
+          $zh = (Get-FileHash -Algorithm SHA256 $ZIP).Hash.ToLower()
+          "$zh  $ZIP" | Out-File -FilePath "${{ matrix.bin_name }}.sha256" -Encoding ascii -Append
+
+      - name: Upload release asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            ${{ matrix.bin_name }}
+            ${{ matrix.bin_name }}.sha256
+            mediora-*.tar.gz
+            mediora-*.zip
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Combine SHA256SUMS.txt & Generate Release Notes
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          cat dist/*.sha256 > dist/SHA256SUMS.txt
+          ls -lh dist/
+          cat <<EOF > RELEASE_NOTES.md
+          ## Download
+
+          | System | File | Install |
+          | --- | --- | --- |
+          | Linux x86_64 | \`mediora-${TAG}-linux-x86_64.tar.gz\` | Extract and run \`./install.sh\` (or download raw \`mediora-linux-x86_64\`) |
+          | macOS arm64 | \`mediora-${TAG}-macos-arm64.tar.gz\` | Extract and run \`./install.sh\` (or download raw \`mediora-macos-arm64\`) |
+          | Windows x64 | \`mediora-${TAG}-windows-x86_64.zip\` | Extract and run \`mediora.exe\` or \`Install.cmd\` |
+
+          ## Quickstart
+
+          \`\`\`bash
+          mediora --version
+          mediora -F "https://example.com/video.html"
+          mediora -f "bv*[height<=1080]+ba/b" -o "%(title)s [%(id)s].%(ext)s" <URL>
+          \`\`\`
+
+          ---
+          EOF
+          python3 - "$TAG" <<'PYEOF' >> RELEASE_NOTES.md
+          import sys
+          ver = sys.argv[1].lstrip("v")
+          with open("CHANGELOG.md", "r", encoding="utf-8") as f:
+              lines = f.readlines()
+          capture = False
+          out = []
+          for line in lines:
+              if line.startswith(f"## [{ver}]"):
+                  capture = True
+              elif capture and line.startswith("## ["):
+                  break
+              if capture:
+                  out.append(line)
+          if out:
+              sys.stdout.write("".join(out).strip() + "\n")
+          PYEOF
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: "Mediora ${{ inputs.tag || github.ref_name }}"
+          body_path: RELEASE_NOTES.md
+          files: |
+            dist/mediora-linux-x86_64
+            dist/mediora-macos-arm64
+            dist/mediora-windows-x86_64.exe
+            dist/mediora-*-linux-x86_64.tar.gz
+            dist/mediora-*-macos-arm64.tar.gz
+            dist/mediora-*-windows-x86_64.zip
+            dist/SHA256SUMS.txt

@@ -1,0 +1,26 @@
+name: Bug Report
+description: Report a bug or extraction failure in Mediora
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Mediora Version
+      placeholder: "e.g. 0.5.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating System & Arch
+      placeholder: "e.g. Linux x86_64, macOS arm64, Windows x64"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug
+      description: Command run, URL/extractor, and actual vs expected output.
+    validations:
+      required: true

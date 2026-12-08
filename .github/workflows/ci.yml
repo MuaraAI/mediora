@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Mora CLI
+        shell: bash
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/MuaraAI/Mora/main/install.sh | sh
+          echo "$HOME/.mora/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Mora toolchain
+        run: mora --version
+
+      - name: Type-check Mediora
+        run: |
+          mora check src/main.mr
+          mora check examples/basic_usage.mr
+
+      - name: Run Mora test suite
+        run: mora test tests/
+
+      - name: Build native binary
+        run: |
+          mora build src/main.mr -o mediora --native
+          ./mediora --version

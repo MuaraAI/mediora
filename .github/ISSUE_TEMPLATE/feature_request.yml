@@ -1,0 +1,12 @@
+name: Feature / Extractor Request
+description: Request a new site extractor, CLI flag, or library feature
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What would you like Mediora to support?
+      description: Describe the extractor, flag, or API surface.
+    validations:
+      required: true

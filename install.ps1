@@ -1,16 +1,19 @@
 $ErrorActionPreference = "Stop"
 
 $InstallDir = if ($env:MEDIORA_INSTALL_DIR) { $env:MEDIORA_INSTALL_DIR } else { Join-Path $env:USERPROFILE ".local\bin" }
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-
-Set-Location $ScriptDir
-Write-Host "Building Mediora native binary..."
-mora build src/main.mr -o mediora.exe --native
-
 if (-not (Test-Path $InstallDir)) {
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
 }
+$Dest = Join-Path $InstallDir "mediora.exe"
 
-Copy-Item -Path (Join-Path $ScriptDir "mediora.exe") -Destination (Join-Path $InstallDir "mediora.exe") -Force
-Write-Host "Installed mediora.exe to $InstallDir\mediora.exe"
-& (Join-Path $InstallDir "mediora.exe") --version
+if ((Test-Path "mora.toml") -and (Get-Command mora -ErrorAction SilentlyContinue)) {
+    Write-Host "Building Mediora native binary from local source..."
+    mora build src/main.mr -o $Dest --native
+} else {
+    $Url = "https://github.com/MuaraAI/mediora/releases/latest/download/mediora-windows-x86_64.exe"
+    Write-Host "Downloading mediora-windows-x86_64.exe from GitHub Releases..."
+    Invoke-WebRequest -Uri $Url -OutFile $Dest
+}
+
+Write-Host "Installed mediora.exe to $Dest"
+& $Dest --version
