@@ -4,7 +4,7 @@ description: Use when installing, integrating, or developing Mediora — MuaraAI
 license: Apache-2.0
 ---
 
-# Mediora Media Downloader & Extractor (`v0.5.0`)
+# Mediora Media Downloader & Extractor (`v0.6.0`)
 
 **Mediora** is an open-source (**Apache-2.0**) native media downloader and extractor written **100% in [Mora](https://github.com/MuaraAI/Mora) (`.mr`)** by **MuaraAI**, inspired by `yt-dlp`. It compiles to a single `329 KB` native ELF64 binary (`2.17 ms` cold-start, zero Python runtime required) and exposes both a `yt-dlp`-compatible CLI (`mediora`) and an importable Mora library (`src/lib.mr`).
 

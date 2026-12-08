@@ -17,4 +17,5 @@
 | **`v0.2.0`** | Docs Bilingual & Contoh | `docs/api*.md`, `docs/cli*.md`, `docs/parity-matrix*.md`, `LLM.md`, `AGENTS.md`, `examples/` | Selesai |
 | **`v0.3.0`** | Installer | `install.sh`, `install.ps1` | Selesai |
 | **`v0.4.0`** | Hardening & Verifikasi | Verifikasi penuh `mora check` + `mora test` + `--native` build | Selesai |
-| **`v0.5.0`** | **Rilis Final GA** | `mediora` CLI + Library siap produksi, menang di seluruh benchmark, docs lengkap | **Selesai** |
+| **`v0.5.0`** | **Rilis GA** | `mediora` CLI + Library siap produksi, benchmark awal, docs lengkap | Selesai |
+| **`v0.6.0`** | **5-Platform Sosial + Foto** | YouTube `VISIONOS` + `&range=`, TikTok SHA-256 PoW, caption & carousel IG/Threads/X | **Selesai** |

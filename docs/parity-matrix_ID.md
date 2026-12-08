@@ -1,6 +1,6 @@
 [English](parity-matrix.md) | [Bahasa Indonesia](parity-matrix_ID.md)
 
-# Matriks Paritas Fitur (`yt-dlp` vs `Mediora v0.5.0`)
+# Matriks Paritas Fitur (`yt-dlp` vs `Mediora v0.6.0`)
 
 | Area Fitur | `yt-dlp` (Python) | `Mediora` (Mora Native) | Catatan |
 | :--- | :---: | :---: | :--- |

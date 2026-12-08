@@ -1,6 +1,6 @@
 # Mediora — LLM & Agent Quick Reference
 
-- **Project**: `mediora` v0.5.0 (Apache-2.0)
+- **Project**: `mediora` v0.6.0 (Apache-2.0)
 - **Language**: Mora (`.mr`) compiled with `mora build src/main.mr -o mediora --native`
 - **Entrypoints**:
   - CLI: `src/main.mr`

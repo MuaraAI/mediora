@@ -1,6 +1,6 @@
 [English](parity-matrix.md) | [Bahasa Indonesia](parity-matrix_ID.md)
 
-# Feature Parity Matrix (`yt-dlp` vs `Mediora v0.5.0`)
+# Feature Parity Matrix (`yt-dlp` vs `Mediora v0.6.0`)
 
 | Feature Area | `yt-dlp` (Python) | `Mediora` (Mora Native) | Notes |
 | :--- | :---: | :---: | :--- |

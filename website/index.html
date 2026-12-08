@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mediora — Native Mora Media Downloader &amp; Extractor</title>
   <meta name="description" content="Blazing-fast native media downloader and extractor written 100% in Mora (.mr) by MuaraAI, inspired by yt-dlp. 329 KB binary, 2.17 ms cold-start." />
-  <meta property="og:title" content="Mediora v0.5.0 — Native Mora Media Downloader" />
+  <meta property="og:title" content="Mediora v0.6.0 — Native Mora Media Downloader" />
   <meta property="og:description" content="329 KB native C99 AOT binary. 313x faster cold-start and 804x faster HTML extraction vs yt-dlp." />
   <meta property="og:image" content="/assets/og-image.svg" />
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
@@ -39,7 +39,7 @@
     <section class="hero">
       <div class="container hero-grid">
         <div>
-          <span class="badge mono">v0.5.0 GA · Apache-2.0 · Built with Mora</span>
+          <span class="badge mono">v0.6.0 · Apache-2.0 · Built with Mora</span>
           <h1 data-en="Native media extraction at C99 speed." data-id="Ekstraksi media native secepat C99.">Native media extraction at C99 speed.</h1>
           <p class="lead" data-en="Mediora is a yt-dlp-inspired media downloader and extractor written 100% in Mora (.mr) by MuaraAI. Compiles to a single 329 KB native binary with zero Python runtime." data-id="Mediora adalah downloader dan extractor media terinspirasi yt-dlp yang ditulis 100% dalam bahasa Mora (.mr) oleh MuaraAI. Dikompilasi menjadi satu binary native 329 KB tanpa runtime Python.">
             Mediora is a yt-dlp-inspired media downloader and extractor written 100% in Mora (.mr) by MuaraAI. Compiles to a single 329 KB native binary with zero Python runtime.
@@ -83,7 +83,7 @@
           <thead>
             <tr>
               <th>Benchmark</th>
-              <th class="num">Mediora v0.5.0</th>
+              <th class="num">Mediora v0.6.0</th>
               <th class="num">yt-dlp (Python)</th>
               <th class="num">Speedup</th>
             </tr>
@@ -97,6 +97,7 @@
             <tr><td>TikTok (video/mp4)</td><td class="num">5,766 ms · 15.8 MB RAM</td><td class="num">8,209 ms · 76.7 MB</td><td class="num win">1.42x · 4.85x RAM</td></tr>
             <tr><td>Instagram (Reel mp4)</td><td class="num">4,765 ms · 20.7 MB RAM</td><td class="num">13,810 ms · 76.7 MB</td><td class="num win">2.90x · 3.71x RAM</td></tr>
             <tr><td>X / Twitter (2942x2076 mp4)</td><td class="num">7,920 ms · 30.5 MB RAM</td><td class="num">10,421 ms · 76.2 MB</td><td class="num win">1.32x · 2.50x RAM</td></tr>
+            <tr><td>Threads (Photo 1179x1544)</td><td class="num">2,396 ms · 14.6 MB RAM</td><td class="num">Unsupported</td><td class="num win">Mediora only</td></tr>
           </tbody>
         </table>
       </div>

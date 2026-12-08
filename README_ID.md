@@ -4,12 +4,12 @@
   <img src="assets/logo.svg" alt="Logo Mediora" width="240" />
 </p>
 
-# Mediora (`v0.5.0`)
+# Mediora (`v0.6.0`)
 
 **Downloader & extractor media native super cepat yang ditulis 100% dalam bahasa [Mora](https://github.com/MuaraAI/Mora) (`.mr`) oleh [MuaraAI](https://github.com/MuaraAI), terinspirasi oleh `yt-dlp`.**
 
 - **Lisensi**: Apache-2.0
-- **Versi**: `v0.5.0` (GA)
+- **Versi**: `v0.6.0`
 - **Dibuat dengan**: [Mora](https://github.com/MuaraAI/Mora) (`mora build --native`, binary ELF64 `329 KB`, tanpa runtime Python)
 - **Surface**: Library Mora (`src/lib.mr`) + CLI Native (`mediora`)
 
@@ -34,6 +34,7 @@ Diukur menggunakan [`compare/bench.py`](compare/bench.py) pada Linux x86_64:
 | **TikTok** (`video/mp4`) | **5.766 ms** | 8.209 ms | **1.42x lebih cepat** | **15,82 MB** | 76,71 MB (**4.85x** lebih hemat) |
 | **Instagram** (`Reel mp4`) | **4.765 ms** | 13.810 ms | **2.90x lebih cepat** | **20,66 MB** | 76,67 MB (**3.71x** lebih hemat) |
 | **X / Twitter** (`2942x2076 mp4`) | **7.920 ms** | 10.421 ms | **1.32x lebih cepat** | **30,53 MB** | 76,20 MB (**2.50x** lebih hemat) |
+| **Threads** (`Foto 1179x1544`) | **2.396 ms** | *Unsupported* | **Khusus Mediora** | **14,58 MB** | N/A |
 
 ## Platform & Fitur yang Didukung
 

@@ -17,4 +17,5 @@
 | **`v0.2.0`** | Bilingual Docs & Examples | `docs/api*.md`, `docs/cli*.md`, `docs/parity-matrix*.md`, `LLM.md`, `AGENTS.md`, `examples/` | Done |
 | **`v0.3.0`** | Installers | `install.sh`, `install.ps1` | Done |
 | **`v0.4.0`** | Hardening & Verification | Full `mora check` + `mora test` + `--native` build verification | Done |
-| **`v0.5.0`** | **Final GA Release** | Production `mediora` CLI + Library, verified benchmark wins, complete docs | **Done** |
+| **`v0.5.0`** | **GA Release** | Production `mediora` CLI + Library, initial benchmarks, complete docs | Done |
+| **`v0.6.0`** | **5-Platform Social + Photos** | YouTube `VISIONOS` + `&range=`, TikTok SHA-256 PoW, IG/Threads/X captions & carousels | **Done** |

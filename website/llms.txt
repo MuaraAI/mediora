@@ -1,4 +1,4 @@
-# Mediora (v0.5.0) — Native Media Downloader & Extractor in Mora
+# Mediora (v0.6.0) — Native Media Downloader & Extractor in Mora
 
 > Built 100% in Mora (.mr) by MuaraAI. Apache-2.0 License.
 > Single 329 KB native ELF64 binary. Zero Python runtime required.

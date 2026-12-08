@@ -3,7 +3,7 @@
 import "./types.mr"
 
 fn mediora_version() -> str {
-    return "0.5.0"
+    return "0.6.0"
 }
 
 fn help_text() -> str {

@@ -1,6 +1,6 @@
 [English](cli.md) | [Bahasa Indonesia](cli_ID.md)
 
-# Mediora CLI Reference (`v0.5.0`)
+# Mediora CLI Reference (`v0.6.0`)
 
 ```bash
 mediora [OPTIONS] URL [URL...]

@@ -4,6 +4,14 @@
 
 Semua perubahan penting pada **Mediora** dicatat di berkas ini.
 
+## [0.6.0] - 2026-12-08
+
+### Ditambahkan & Ditingkatkan
+- **Dukungan Penuh 5 Platform Sosial & Media**: Dukungan native untuk **YouTube** (`VISIONOS` + `visitorData` + parallel `&range=` chunked downloader), **TikTok** (solver challenge SHA-256 PoW `sha256_bytes` + `tt_chain_token` + foto/carousel `imagePost`), **Instagram** (`video_versions` + carousel `image_versions2`), **X / Twitter** (parser resolusi + foto tweet `pbs.twimg.com`), dan **Threads** (`video_versions` + foto `image_versions2`).
+- **Ekstraksi Metadata Lengkap**: Mengisi `description` (caption lengkap / teks tweet), `uploader`, `thumbnails`, serta format video & foto untuk `-j` / `--write-info-json` dan pengguna library Mora.
+- **Sanitasi Nama Berkas UTF-8**: Perbaikan `sanitize_filename` agar aman untuk karakter UTF-8 multi-byte (emoji, aksen, dll.).
+- **Benchmark Dunia Nyata Terverifikasi (`compare/benchmark.svg`)**: Pengukuran waktu & Peak RAM (`ru_maxrss`) di YouTube, TikTok, Instagram, X/Twitter, dan Threads vs `yt-dlp` Python 3.14 (1.32x–2.90x lebih cepat, 2.50x–4.85x lebih hemat RAM).
+
 ## [0.5.0] - 2026-12-08
 
 ### Rilis Final (GA)

@@ -4,12 +4,12 @@
   <img src="assets/logo.svg" alt="Mediora logo" width="240" />
 </p>
 
-# Mediora (`v0.5.0`)
+# Mediora (`v0.6.0`)
 
 **A blazing-fast, native media downloader & extractor written 100% in [Mora](https://github.com/MuaraAI/Mora) (`.mr`) by [MuaraAI](https://github.com/MuaraAI), inspired by `yt-dlp`.**
 
 - **License**: Apache-2.0
-- **Version**: `v0.5.0` (GA)
+- **Version**: `v0.6.0`
 - **Built with**: [Mora](https://github.com/MuaraAI/Mora) (`mora build --native`, `329 KB` single ELF64 binary, zero Python runtime)
 - **Surfaces**: Mora Library (`src/lib.mr`) + Native CLI (`mediora`)
 
@@ -34,6 +34,7 @@ Measured with [`compare/bench.py`](compare/bench.py) on Linux x86_64:
 | **TikTok** (`video/mp4`) | **5,766 ms** | 8,209 ms | **1.42x faster** | **15.82 MB** | 76.71 MB (**4.85x** smaller) |
 | **Instagram** (`Reel mp4`) | **4,765 ms** | 13,810 ms | **2.90x faster** | **20.66 MB** | 76.67 MB (**3.71x** smaller) |
 | **X / Twitter** (`2942x2076 mp4`) | **7,920 ms** | 10,421 ms | **1.32x faster** | **30.53 MB** | 76.20 MB (**2.50x** smaller) |
+| **Threads** (`Photo 1179x1544`) | **2,396 ms** | *Unsupported* | **Mediora only** | **14.58 MB** | N/A |
 
 ## Supported Platforms & Features
 
