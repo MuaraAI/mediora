@@ -210,11 +210,28 @@ fn extract_instagram(url: str, opts: Options, cookies: list[CookieEntry]) -> Vid
         info.title = "Instagram " + shortcode
     }
 
-    let vv_cap = regex.captures("\"video_versions\"\\s*:\\s*\\[(.*?)\\]", resp.body).unwrap_or([])
-    if len(vv_cap) >= 2 {
-        let items = regex.find_all("\\{[^}]+\\}", vv_cap[1])
-        var idx = 0
-        var seen: map[str, bool] = {}
+    let ccap = regex.captures("\"caption\"\\s*:\\s*\\{[^}]*\"text\"\\s*:\\s*\"([^\"]*)\"", resp.body).unwrap_or([])
+    if len(ccap) >= 2 && len(ccap[1]) > 0 {
+        info.description = ccap[1]
+    } else {
+        let ogd = regex.captures("<meta[^>]+property=[\"']og:description[\"'][^>]+content=[\"']([^\"']+)[\"']", resp.body).unwrap_or([])
+        if len(ogd) >= 2 {
+            info.description = ogd[1]
+        }
+    }
+    let ucap_ig = regex.captures("\"username\"\\s*:\\s*\"([^\"]+)\"", resp.body).unwrap_or([])
+    if len(ucap_ig) >= 2 {
+        info.uploader = ucap_ig[1]
+        info.channel = ucap_ig[1]
+    }
+
+    var idx = 0
+    var seen: map[str, bool] = {}
+
+    // Extract all video_versions across single reels/posts and carousels
+    let vv_all = regex.find_all("\"video_versions\"\\s*:\\s*\\[[^\\]]+\\]", resp.body)
+    for vv in vv_all {
+        let items = regex.find_all("\\{[^}]+\\}", vv)
         for item in items {
             let ucap = regex.captures("\"url\"\\s*:\\s*\"([^\"]+)\"", item).unwrap_or([])
             if len(ucap) >= 2 {
@@ -223,7 +240,7 @@ fn extract_instagram(url: str, opts: Options, cookies: list[CookieEntry]) -> Vid
                     seen[u] = true
                     idx = idx + 1
                     var f = Format::empty()
-                    f.format_id = "ig-" + str(idx)
+                    f.format_id = "ig-vid-" + str(idx)
                     f.url = u
                     f.ext = "mp4"
                     f.vcodec = "h264"
@@ -242,10 +259,50 @@ fn extract_instagram(url: str, opts: Options, cookies: list[CookieEntry]) -> Vid
         }
     }
 
+    // Extract carousel / photo candidates (image_versions2)
+    let iv_all = regex.find_all("\"candidates\"\\s*:\\s*\\[[^\\]]+\\]", resp.body)
+    for iv in iv_all {
+        let items = regex.find_all("\\{[^}]+\\}", iv)
+        for item in items {
+            let ucap = regex.captures("\"url\"\\s*:\\s*\"([^\"]+)\"", item).unwrap_or([])
+            if len(ucap) >= 2 {
+                let u = unescape_json_url(ucap[1])
+                if str.contains(u, "cdninstagram.com") && !seen.has(u) {
+                    seen[u] = true
+                    var w: i64 = 0
+                    var h: i64 = 0
+                    let wcap = regex.captures("\"width\"\\s*:\\s*([0-9]+)", item).unwrap_or([])
+                    if len(wcap) >= 2 {
+                        w = int(wcap[1])
+                    }
+                    let hcap = regex.captures("\"height\"\\s*:\\s*([0-9]+)", item).unwrap_or([])
+                    if len(hcap) >= 2 {
+                        h = int(hcap[1])
+                    }
+                    info.thumbnails.push(Thumbnail { id: str(len(info.thumbnails) + 1), url: u, width: w, height: h })
+                    if len(info.thumbnail) == 0 {
+                        info.thumbnail = u
+                    }
+                    // Add highest-res photo per group if no video or as photo format
+                    idx = idx + 1
+                    var f = Format::empty()
+                    f.format_id = "ig-img-" + str(idx)
+                    f.url = u
+                    f.ext = "jpg"
+                    f.vcodec = "none"
+                    f.acodec = "none"
+                    f.width = w
+                    f.height = h
+                    info.formats.push(f)
+                    break
+                }
+            }
+        }
+    }
+
     if len(info.formats) == 0 {
         // Fallback: video_url in JSON
         let vurls = regex.find_all("\"video_url\"\\s*:\\s*\"([^\"]+)\"", resp.body)
-        var idx = 0
         for m in vurls {
             let ucap = regex.captures("\"video_url\"\\s*:\\s*\"([^\"]+)\"", m).unwrap_or([])
             if len(ucap) >= 2 {
@@ -491,12 +548,14 @@ fn extract_tiktok(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoI
     let dcap = regex.captures("\"desc\"\\s*:\\s*\"([^\"]+)\"", resp.body).unwrap_or([])
     if len(dcap) >= 2 {
         info.title = dcap[1]
+        info.description = dcap[1]
     } else {
         info.title = "TikTok " + info.id
     }
     let acap = regex.captures("\"uniqueId\"\\s*:\\s*\"([^\"]+)\"", resp.body).unwrap_or([])
     if len(acap) >= 2 {
         info.uploader = acap[1]
+        info.channel = acap[1]
     }
 
     var seen: map[str, bool] = {}
@@ -529,6 +588,33 @@ fn extract_tiktok(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoI
                     }
                 }
                 info.formats.push(f)
+            }
+        }
+    }
+
+    // TikTok photo/carousel mode (imagePost)
+    if str.contains(resp.body, "\"imagePost\"") {
+        let img_matches = regex.find_all("\"urlList\"\\s*:\\s*\\[\"([^\"]+)\"", resp.body)
+        for im in img_matches {
+            let icap = regex.captures("\"urlList\"\\s*:\\s*\\[\"([^\"]+)\"", im).unwrap_or([])
+            if len(icap) >= 2 {
+                let u = str.replace(unescape_json_url(icap[1]), "\\u002F", "/")
+                if str.starts_with(u, "http") && !seen.has(u) {
+                    seen[u] = true
+                    idx = idx + 1
+                    info.thumbnails.push(Thumbnail { id: str(idx), url: u, width: 0, height: 0 })
+                    if len(info.thumbnail) == 0 {
+                        info.thumbnail = u
+                    }
+                    var f = Format::empty()
+                    f.format_id = "tt-img-" + str(idx)
+                    f.url = u
+                    f.ext = "jpg"
+                    f.vcodec = "none"
+                    f.acodec = "none"
+                    f.http_headers["Referer"] = "https://www.tiktok.com/"
+                    info.formats.push(f)
+                }
             }
         }
     }
@@ -569,6 +655,16 @@ fn extract_threads(url: str, opts: Options, cookies: list[CookieEntry]) -> Video
         info.title = "Threads " + info.id
     }
 
+    let ccap = regex.captures("\"caption\"\\s*:\\s*\\{[^}]*\"text\"\\s*:\\s*\"([^\"]*)\"", resp.body).unwrap_or([])
+    if len(ccap) >= 2 && len(ccap[1]) > 0 {
+        info.description = ccap[1]
+    }
+    let ucap_th = regex.captures("\"username\"\\s*:\\s*\"([^\"]+)\"", resp.body).unwrap_or([])
+    if len(ucap_th) >= 2 {
+        info.uploader = ucap_th[1]
+        info.channel = ucap_th[1]
+    }
+
     let vv_list = regex.find_all("\"video_versions\"\\s*:\\s*\\[[^\\]]+\\]", resp.body)
     var seen: map[str, bool] = {}
     var idx = 0
@@ -601,17 +697,31 @@ fn extract_threads(url: str, opts: Options, cookies: list[CookieEntry]) -> Video
         }
     }
 
-    if len(info.formats) == 0 {
-        // Fallback for Threads photo/carousel posts (image_versions2.candidates)
-        let iv_list = regex.find_all("\"candidates\"\\s*:\\s*\\[[^\\]]+\\]", resp.body)
-        for iv in iv_list {
-            let items = regex.find_all("\\{[^}]+\\}", iv)
-            for item in items {
-                let ucap = regex.captures("\"url\"\\s*:\\s*\"([^\"]+)\"", item).unwrap_or([])
-                if len(ucap) >= 2 {
-                    let u = unescape_json_url(ucap[1])
-                    if str.contains(u, "cdninstagram.com") && !seen.has(u) {
-                        seen[u] = true
+    // Threads photo/carousel candidates (image_versions2.candidates)
+    let iv_list = regex.find_all("\"candidates\"\\s*:\\s*\\[[^\\]]+\\]", resp.body)
+    for iv in iv_list {
+        let items = regex.find_all("\\{[^}]+\\}", iv)
+        for item in items {
+            let ucap = regex.captures("\"url\"\\s*:\\s*\"([^\"]+)\"", item).unwrap_or([])
+            if len(ucap) >= 2 {
+                let u = unescape_json_url(ucap[1])
+                if str.contains(u, "cdninstagram.com") && !seen.has(u) {
+                    seen[u] = true
+                    var w: i64 = 0
+                    var h: i64 = 0
+                    let wcap = regex.captures("\"width\"\\s*:\\s*([0-9]+)", item).unwrap_or([])
+                    if len(wcap) >= 2 {
+                        w = int(wcap[1])
+                    }
+                    let hcap = regex.captures("\"height\"\\s*:\\s*([0-9]+)", item).unwrap_or([])
+                    if len(hcap) >= 2 {
+                        h = int(hcap[1])
+                    }
+                    info.thumbnails.push(Thumbnail { id: str(len(info.thumbnails) + 1), url: u, width: w, height: h })
+                    if len(info.thumbnail) == 0 {
+                        info.thumbnail = u
+                    }
+                    if len(vv_list) == 0 {
                         idx = idx + 1
                         var f = Format::empty()
                         f.format_id = "threads-img-" + str(idx)
@@ -619,45 +729,88 @@ fn extract_threads(url: str, opts: Options, cookies: list[CookieEntry]) -> Video
                         f.ext = "jpg"
                         f.vcodec = "none"
                         f.acodec = "none"
-                        let wcap = regex.captures("\"width\"\\s*:\\s*([0-9]+)", item).unwrap_or([])
-                        if len(wcap) >= 2 {
-                            f.width = int(wcap[1])
-                        }
-                        let hcap = regex.captures("\"height\"\\s*:\\s*([0-9]+)", item).unwrap_or([])
-                        if len(hcap) >= 2 {
-                            f.height = int(hcap[1])
-                        }
+                        f.width = w
+                        f.height = h
                         info.formats.push(f)
                     }
                 }
             }
-            if len(info.formats) > 0 {
-                break
-            }
+        }
+        if len(info.formats) > 0 && len(vv_list) == 0 {
+            break
         }
     }
     return info
 }
 
 fn extract_twitter(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoInfo {
-    var info = extract_generic(url, opts, cookies)
+    var info = VideoInfo::empty()
+    info.webpage_url = url
+    info.original_url = url
     info.extractor = "twitter"
     info.extractor_key = "Twitter"
     let id_cap = regex.captures("/status/([0-9]+)", url).unwrap_or([])
     if len(id_cap) >= 2 {
         info.id = id_cap[1]
     }
-    var updated: list[Format] = []
-    for f in info.formats {
+    let user_cap = regex.captures("(?:x|twitter)\\.com/([^/]+)/status/", url).unwrap_or([])
+    if len(user_cap) >= 2 {
+        info.uploader = user_cap[1]
+        info.channel = user_cap[1]
+    }
+
+    let resp = http_get_text(url, opts, {}, cookies)
+    if !resp.ok {
+        return info
+    }
+
+    let gen = extract_generic_from_html(resp.body, url)
+    info.title = gen.title
+    info.thumbnail = gen.thumbnail
+
+    let ogd = regex.captures("<meta[^>]+property=[\"']og:description[\"'][^>]+content=[\"']([^\"']+)[\"']", resp.body).unwrap_or([])
+    if len(ogd) >= 2 {
+        info.description = ogd[1]
+    }
+
+    var seen: map[str, bool] = {}
+    for f in gen.formats {
         var nf = f
         let wh = regex.captures("/([0-9]+)x([0-9]+)/", nf.url).unwrap_or([])
         if len(wh) >= 3 {
             nf.width = int(wh[1])
             nf.height = int(wh[2])
         }
-        updated.push(nf)
+        seen[nf.url] = true
+        info.formats.push(nf)
     }
-    info.formats = updated
+
+    // Photo tweets (pbs.twimg.com/media/...)
+    let imgs = regex.find_all("https://pbs\\.twimg\\.com/media/[^\"'\\s<>\\\\]+", resp.body)
+    var idx = 0
+    for raw_img in imgs {
+        var u = raw_img
+        while str.ends_with(u, "\\") {
+            u = str.slice(u, 0, len(u) - 1)
+        }
+        if !seen.has(u) {
+            seen[u] = true
+            idx = idx + 1
+            info.thumbnails.push(Thumbnail { id: str(idx), url: u, width: 0, height: 0 })
+            if len(info.thumbnail) == 0 {
+                info.thumbnail = u
+            }
+            if len(gen.formats) == 0 {
+                var pf = Format::empty()
+                pf.format_id = "x-img-" + str(idx)
+                pf.url = u
+                pf.ext = "jpg"
+                pf.vcodec = "none"
+                pf.acodec = "none"
+                info.formats.push(pf)
+            }
+        }
+    }
     return info
 }
 
