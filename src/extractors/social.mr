@@ -161,7 +161,34 @@ fn is_tiktok_url(url: str) -> bool {
 }
 
 fn is_soundcloud_url(url: str) -> bool {
-    return str.contains(str.lower(url), "soundcloud.com/")
+    let low = str.lower(url)
+    return str.contains(low, "soundcloud.com/") || str.starts_with(low, "scsearch")
+}
+
+fn parse_scsearch_query(url: str) -> str {
+    let cap = regex.captures("^[Ss][Cc][Ss][Ee][Aa][Rr][Cc][Hh][0-9]*:(.+)$", url).unwrap_or([])
+    if len(cap) >= 2 {
+        return str.trim(cap[1])
+    }
+    return ""
+}
+
+fn search_soundcloud_first_url(query: str, opts: Options, cookies: list[CookieEntry]) -> str {
+    if len(query) == 0 {
+        return ""
+    }
+    var q = str.replace(str.trim(query), " ", "%20")
+    q = str.replace(q, "&", "%26")
+    let search_url = "https://soundcloud.com/search/sounds?q=" + q
+    let resp = http_get_text(search_url, opts, {}, cookies)
+    if !resp.ok {
+        return ""
+    }
+    let cap = regex.captures("href=\"(/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+)\"", resp.body).unwrap_or([])
+    if len(cap) >= 2 {
+        return "https://soundcloud.com" + cap[1]
+    }
+    return ""
 }
 
 fn is_twitch_url(url: str) -> bool {
@@ -836,8 +863,22 @@ fn extract_social(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoI
     if is_twitter_url(url) {
         return extract_twitter(url, opts, cookies)
     }
-    // SoundCloud, Twitch fall back to Generic HTML/JSON-LD/OG extractor
-    var info = extract_generic(url, opts, cookies)
+    // SoundCloud (including scsearch:), Twitch fall back to Generic HTML/JSON-LD/OG extractor
+    var target_url = url
+    if str.starts_with(str.lower(url), "scsearch") {
+        let q = parse_scsearch_query(url)
+        let resolved = search_soundcloud_first_url(q, opts, cookies)
+        if len(resolved) == 0 {
+            var empty = VideoInfo::empty()
+            empty.original_url = url
+            empty.webpage_url = url
+            empty.extractor = "soundcloud"
+            empty.extractor_key = "SoundCloud"
+            return empty
+        }
+        target_url = resolved
+    }
+    var info = extract_generic(target_url, opts, cookies)
     if is_soundcloud_url(url) {
         info.extractor = "soundcloud"
         info.extractor_key = "SoundCloud"

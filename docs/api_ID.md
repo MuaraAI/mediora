@@ -2,10 +2,16 @@
 
 # API Library Mediora
 
-Import Mediora di proyek Mora mana pun (dependensi `mora.toml` atau import relatif):
+Import Mediora di proyek Mora mana pun lewat `mora pkg add` (dependensi `mora.toml`) atau import relatif:
+
+```bash
+mora pkg add mediora --git https://github.com/MuaraAI/mediora
+# atau path lokal:
+mora pkg add mediora --path ../mediora
+```
 
 ```mora
-import "./src/lib.mr"
+import "mediora"
 
 fn main() {
     var opts = default_options()

@@ -4,12 +4,12 @@
   <img src="assets/logo.svg" alt="Mediora logo" width="240" />
 </p>
 
-# Mediora (`v0.6.0`)
+# Mediora (`v0.6.1`)
 
 **A blazing-fast, native media downloader & extractor written 100% in [Mora](https://github.com/MuaraAI/Mora) (`.mr`) by [MuaraAI](https://github.com/MuaraAI), inspired by `yt-dlp`.**
 
 - **License**: Apache-2.0
-- **Version**: `v0.6.0`
+- **Version**: `v0.6.1`
 - **Built with**: [Mora](https://github.com/MuaraAI/Mora) (`mora build --native`, `329 KB` single ELF64 binary, zero Python runtime)
 - **Surfaces**: Mora Library (`src/lib.mr`) + Native CLI (`mediora`)
 

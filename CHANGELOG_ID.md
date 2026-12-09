@@ -4,6 +4,13 @@
 
 Semua perubahan penting pada **Mediora** dicatat di berkas ini.
 
+## [0.6.1] - 2026-12-09
+
+### Ditambahkan & Ditingkatkan
+- **Entry Library Paket Mora (`mora.toml`)**: Memperbarui `entry = "src/lib.mr"` agar `mora pkg add mediora` + `import "mediora"` langsung berfungsi tanpa bentrok `fn main()`.
+- **Extractor Pencarian (`ytsearch:` & `scsearch:`)**: Menambahkan resolusi query native untuk `ytsearch:<query>` di YouTube dan `scsearch:<query>` di SoundCloud.
+- **Contoh Audio Streaming**: Menambahkan `examples/audio_stream.mr` yang menunjukkan `extract_info` + `select_formats(info, "ba", "")` untuk aplikasi musik/audio.
+
 ## [0.6.0] - 2026-12-08
 
 ### Ditambahkan & Ditingkatkan

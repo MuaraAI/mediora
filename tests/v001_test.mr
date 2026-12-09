@@ -3,7 +3,7 @@ import "../src/cli.mr"
 import "../src/lib.mr"
 
 test "v0.0.1 version and default options" {
-    assert_eq(Mediora::version(), "0.6.0")
+    assert_eq(Mediora::version(), "0.6.1")
     let opts = default_options()
     assert_eq(opts.format, "bv*+ba/b")
     assert_eq(opts.output_template, "%(title)s [%(id)s].%(ext)s")

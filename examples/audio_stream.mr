@@ -1,0 +1,21 @@
+// Example: Using Mediora as an audio streaming resolver for a music app (Apache-2.0)
+
+import "../src/lib.mr"
+
+fn main() {
+    var opts = default_options()
+    opts.format = "ba"
+    opts.simulate = true
+
+    let client = Mediora::new(opts)
+    // Supports direct URLs or search prefixes like "ytsearch:lofi hip hop" / "scsearch:ambient"
+    let info = client.extract_info("ytsearch:lofi hip hop")
+    let sel = select_formats(info, opts.format, "")
+
+    if sel.ok && len(sel.formats) > 0 {
+        print("Title: " + info.title)
+        print("Audio Stream URL: " + sel.formats[0].url)
+    } else {
+        print("No audio stream found: " + sel.error_message)
+    }
+}

@@ -2,10 +2,16 @@
 
 # Mediora Library API
 
-Import Mediora in any Mora project (`mora.toml` dependency or relative import):
+Import Mediora in any Mora project via `mora pkg add` (`mora.toml` dependency) or relative import:
+
+```bash
+mora pkg add mediora --git https://github.com/MuaraAI/mediora
+# or local path:
+mora pkg add mediora --path ../mediora
+```
 
 ```mora
-import "./src/lib.mr"
+import "mediora"
 
 fn main() {
     var opts = default_options()

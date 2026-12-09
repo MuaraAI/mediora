@@ -4,6 +4,13 @@
 
 All notable changes to **Mediora** are documented in this file.
 
+## [0.6.1] - 2026-12-09
+
+### Added & Improved
+- **Mora Package Library Entry (`mora.toml`)**: Updated `entry = "src/lib.mr"` so `mora pkg add mediora` + `import "mediora"` works out of the box without `fn main()` collisions.
+- **Search Extractors (`ytsearch:` & `scsearch:`)**: Added native query resolution for `ytsearch:<query>` in YouTube and `scsearch:<query>` in SoundCloud.
+- **Audio Streaming Example**: Added `examples/audio_stream.mr` demonstrating `extract_info` + `select_formats(info, "ba", "")` for music/audio apps.
+
 ## [0.6.0] - 2026-12-08
 
 ### Added & Improved

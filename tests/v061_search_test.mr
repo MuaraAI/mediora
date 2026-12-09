@@ -1,0 +1,18 @@
+// v0.6.1 Search & Audio Stream tests for Mediora (Apache-2.0)
+
+import "../src/lib.mr"
+
+test "v0.6.1 ytsearch url matching and query parsing" {
+    assert(is_youtube_url("ytsearch:lofi hip hop"))
+    assert(is_youtube_url("ytsearch1:chill beats"))
+    assert_eq(parse_ytsearch_query("ytsearch:lofi hip hop"), "lofi hip hop")
+    assert_eq(parse_ytsearch_query("ytsearch5:  jazz piano  "), "jazz piano")
+    assert_eq(encode_search_query("lofi & chill"), "lofi+%26+chill")
+}
+
+test "v0.6.1 scsearch url matching and query parsing" {
+    assert(is_soundcloud_url("scsearch:ambient synth"))
+    assert(is_soundcloud_url("scsearch1:house mix"))
+    assert_eq(parse_scsearch_query("scsearch:ambient synth"), "ambient synth")
+    assert_eq(parse_scsearch_query("scsearch3:  deep house  "), "deep house")
+}

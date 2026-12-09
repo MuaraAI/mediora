@@ -95,6 +95,38 @@ fn extract_youtube_id(url: str) -> str {
     return ""
 }
 
+fn parse_ytsearch_query(url: str) -> str {
+    let cap = regex.captures("^[Yy][Tt][Ss][Ee][Aa][Rr][Cc][Hh][0-9]*:(.+)$", url).unwrap_or([])
+    if len(cap) >= 2 {
+        return str.trim(cap[1])
+    }
+    return ""
+}
+
+fn encode_search_query(q: str) -> str {
+    var out = str.replace(str.trim(q), " ", "+")
+    out = str.replace(out, "&", "%26")
+    out = str.replace(out, "=", "%3D")
+    out = str.replace(out, "?", "%3F")
+    return out
+}
+
+fn search_youtube_first_id(query: str, opts: Options, cookies: list[CookieEntry]) -> str {
+    if len(query) == 0 {
+        return ""
+    }
+    let search_url = "https://www.youtube.com/results?search_query=" + encode_search_query(query)
+    let resp = http_get_text(search_url, opts, {}, cookies)
+    if !resp.ok {
+        return ""
+    }
+    let cap = regex.captures("\"videoId\"\\s*:\\s*\"([A-Za-z0-9_-]{11})\"", resp.body).unwrap_or([])
+    if len(cap) >= 2 {
+        return cap[1]
+    }
+    return ""
+}
+
 fn extract_youtube_playlist_id(url: str) -> str {
     let c = regex.captures("[?&]list=([A-Za-z0-9_-]+)", url).unwrap_or([])
     if len(c) >= 2 {
@@ -275,7 +307,11 @@ fn parse_youtube_player_json(json_str: str, page_url: str) -> VideoInfo {
 }
 
 fn extract_youtube(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoInfo {
-    let vid = extract_youtube_id(url)
+    var vid = extract_youtube_id(url)
+    if len(vid) == 0 && str.starts_with(str.lower(url), "ytsearch") {
+        let query = parse_ytsearch_query(url)
+        vid = search_youtube_first_id(query, opts, cookies)
+    }
     if len(vid) == 0 {
         var empty = VideoInfo::empty()
         empty.original_url = url
