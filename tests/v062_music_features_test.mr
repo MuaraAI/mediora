@@ -1,0 +1,106 @@
+// v0.6.2 Music Ecosystem Polish tests (Apache-2.0)
+
+import "../src/lib.mr"
+
+test "v0.6.2 search duration with accessibility wrapper and live badge" {
+    let fake_html = "{\"videoRenderer\":{\"videoId\":\"aaa111BBB22\",\"title\":{\"runs\":[{\"text\":\"Live Radio\"}]},\"ownerText\":{\"runs\":[{\"text\":\"Lofi Girl\"}]},\"badges\":[{\"metadataBadgeRenderer\":{\"style\":\"BADGE_STYLE_TYPE_LIVE_NOW\"}}]}}," +
+        "{\"videoRenderer\":{\"videoId\":\"ccc333DDD44\",\"title\":{\"runs\":[{\"text\":\"Best Mix\"}]},\"ownerText\":{\"runs\":[{\"text\":\"Lofi Girl\"}]},\"lengthText\":{\"accessibility\":{\"accessibilityData\":{\"label\":\"6 hours\"}},\"simpleText\":\"6:10:58\"}}}"
+    let res = parse_youtube_search_results(fake_html, 10)
+    assert_eq(len(res), 2)
+    assert(res[0].is_live)
+    assert(!res[1].is_live)
+    assert_eq(res[1].duration, 22258.0)
+
+    let id_locale_html = "{\"videoRenderer\":{\"videoId\":\"ddd444EEE55\",\"title\":{\"runs\":[{\"text\":\"ID Mix\"}]},\"ownerText\":{\"runs\":[{\"text\":\"Channel\"}]},\"lengthText\":{\"accessibility\":{\"accessibilityData\":{\"label\":\"6 jam\"}},\"simpleText\":\"6.10.58\"}}}"
+    let res_id = parse_youtube_search_results(id_locale_html, 10)
+    assert_eq(len(res_id), 1)
+    assert_eq(res_id[0].duration, 22258.0)
+}
+
+test "v0.6.2 related tracks lockupViewModel parsing" {
+    let fake_watch = "{\"lockupViewModel\":{\"title\":{\"content\":\"Chill Jazz\"},\"metadata\":{\"contentMetadataViewModel\":{\"metadataRows\":[{\"metadataParts\":[{\"text\":{\"content\":\"JazzNe\"}}]}]}},\"rendererContext\":{\"commandContext\":{\"onTap\":{\"innertubeCommand\":{\"watchEndpoint\":{\"videoId\":\"dNuI6ViswoE\"}}}}},\"contentImage\":{\"text\":\"2:23:36\"}}}"
+    let rel = parse_youtube_related_tracks(fake_watch, 10)
+    assert_eq(len(rel), 1)
+    assert_eq(rel[0].id, "dNuI6ViswoE")
+    assert_eq(rel[0].title, "Chill Jazz")
+    assert_eq(rel[0].artist, "JazzNe")
+    assert_eq(rel[0].duration, 8616.0)
+}
+
+test "v0.6.2 player json parses tags, genre, release_date and release_year" {
+    let sample = "{\"videoDetails\":{\"videoId\":\"dQw4w9WgXcQ\",\"title\":\"Artist - Song\",\"lengthSeconds\":\"212\",\"keywords\":[\"pop\",\"synth\"],\"author\":\"Artist\"},\"microformat\":{\"playerMicroformatRenderer\":{\"publishDate\":\"2024-05-10\",\"category\":\"Music\"}},\"streamingData\":{\"adaptiveFormats\":[]}}"
+    let info = parse_youtube_player_json(sample, "https://music.youtube.com/watch?v=dQw4w9WgXcQ")
+    assert_eq(info.genre, "Music")
+    assert_eq(info.release_date, "2024-05-10")
+    assert_eq(info.release_year, 2024)
+    assert_eq(len(info.tags), 2)
+    assert_eq(info.tags[0], "pop")
+}
+
+test "v0.6.2 lyrics formatter xml and vtt to lrc and plain" {
+    let xml = "<transcript><text start=\"12.50\" dur=\"2.0\">Hello &amp; world</text><text start=\"65.25\" dur=\"3.0\">Second line</text></transcript>"
+    let lrc = format_lyrics_lrc(xml)
+    assert_eq(lrc, "[00:12.50] Hello & world\n[01:05.25] Second line")
+    assert_eq(format_lyrics_plain(xml), "Hello & world\nSecond line")
+
+    let vtt = "WEBVTT\n\n00:00:05.500 --> 00:00:08.000\nFirst VTT line\n"
+    assert_eq(format_lyrics_lrc(vtt), "[00:05.50] First VTT line")
+}
+
+test "v0.6.2 ytmusic WEB_REMIX songs search parsing and hd artwork" {
+    let fake_ytm = "{\"musicResponsiveListItemRenderer\":{\"thumbnail\":{\"musicThumbnailRenderer\":{\"thumbnail\":{\"thumbnails\":[{\"url\":\"https://yt3.googleusercontent.com/abc=w120-h120-l90-rj\"}]}}},\"flexColumns\":[{\"text\":\"Let It Happen\"},{\"text\":\"Tame Impala\"},{\"text\":\" • \"},{\"text\":\"Currents\"},{\"text\":\" • \"},{\"text\":\"7:48\"},{\"text\":\"456M plays\"}],\"menu\":{},\"playlistItemData\":{\"videoId\":\"NMRhx71bGo4\"}}}"
+    let songs = parse_ytmusic_search_json(fake_ytm, 5)
+    assert_eq(len(songs), 1)
+    assert_eq(songs[0].id, "NMRhx71bGo4")
+    assert_eq(songs[0].title, "Let It Happen")
+    assert_eq(songs[0].artist, "Tame Impala")
+    assert_eq(songs[0].album, "Currents")
+    assert_eq(songs[0].duration, 468.0)
+    assert_eq(songs[0].extractor, "youtube_music")
+    assert_eq(songs[0].thumbnail, "https://yt3.googleusercontent.com/abc=w544-h544-l90-rj")
+}
+
+test "v0.6.2 ytmusic topic stripping and auto-generated description metadata" {
+    assert_eq(strip_topic_suffix("Tame Impala - Topic"), "Tame Impala")
+    assert_eq(strip_topic_suffix("Lofi Girl"), "Lofi Girl")
+
+    var info = VideoInfo::empty()
+    info.title = "Let It Happen"
+    info.uploader = "Tame Impala - Topic"
+    info.description = "Provided to YouTube by Modular Recordings\n\nLet It Happen · Tame Impala\n\nCurrents\n\n℗ 2015 Modular\n\nReleased on: 2015-07-17"
+    let out = populate_music_metadata(info, "https://music.youtube.com/watch?v=NMRhx71bGo4")
+    assert_eq(out.artist, "Tame Impala")
+    assert_eq(out.album, "Currents")
+    assert_eq(out.release_date, "2015-07-17")
+    assert_eq(out.release_year, 2015)
+}
+
+test "v0.6.2 ytmusic browse json albums and artists" {
+    let fake_album = "{\"musicResponsiveListItemRenderer\":{\"flexColumns\":[{\"text\":\"Currents\"},{\"text\":\"Album\"},{\"text\":\"Tame Impala\"},{\"text\":\"2015\"}],\"menu\":{},\"browseId\":\"MPREb_abc123\"}}"
+    let albums = parse_ytmusic_browse_json(fake_album, 5, "album")
+    assert_eq(len(albums), 1)
+    assert_eq(albums[0].album, "Currents")
+    assert_eq(albums[0].artist, "Tame Impala")
+    assert_eq(albums[0].url, "https://music.youtube.com/browse/MPREb_abc123")
+
+    let fake_artist = "{\"musicResponsiveListItemRenderer\":{\"flexColumns\":[{\"text\":\"Tame Impala\"},{\"text\":\"Artist\"}],\"menu\":{},\"browseId\":\"UCGz-eguN8tcic5kUG4s1ZgA\"}}"
+    let artists = parse_ytmusic_browse_json(fake_artist, 5, "artist")
+    assert_eq(len(artists), 1)
+    assert_eq(artists[0].artist, "Tame Impala")
+    assert_eq(artists[0].url, "https://music.youtube.com/channel/UCGz-eguN8tcic5kUG4s1ZgA")
+}
+
+test "v0.6.2 ytmusic browse album and artist tracks parsing" {
+    let fake_album_page = "{\"musicResponsiveHeaderRenderer\":{\"title\":{\"runs\":[{\"text\":\"Currents\"}]},\"thumbnail\":{\"url\":\"https://yt3.googleusercontent.com/cov=w120-h120-l90-rj\"}},\"musicShelfRenderer\":{}," +
+        "\"musicResponsiveListItemRenderer\":{\"flexColumns\":[{\"text\":\"Let It Happen\"},{\"text\":\"456M plays\"},{\"text\":\"7:48\"}],\"menu\":{},\"playlistItemData\":{\"videoId\":\"pFptt7Cargc\"}}," +
+        "\"musicResponsiveListItemRenderer\":{\"flexColumns\":[{\"text\":\"Nangs\"},{\"text\":\"21M plays\"},{\"text\":\"1:48\"}],\"menu\":{},\"playlistItemData\":{\"videoId\":\"c3yEjD_oijw\"}}}"
+    let tracks = parse_ytmusic_browse_tracks_json(fake_album_page, 50, true)
+    assert_eq(len(tracks), 2)
+    assert_eq(tracks[0].id, "pFptt7Cargc")
+    assert_eq(tracks[0].title, "Let It Happen")
+    assert_eq(tracks[0].album, "Currents")
+    assert_eq(tracks[0].duration, 468.0)
+    assert_eq(tracks[0].thumbnail, "https://yt3.googleusercontent.com/cov=w544-h544-l90-rj")
+    assert_eq(tracks[1].id, "c3yEjD_oijw")
+    assert_eq(tracks[1].duration, 108.0)
+}

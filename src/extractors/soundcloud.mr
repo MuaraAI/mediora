@@ -1,0 +1,342 @@
+// SoundCloud API v2 extractor (tracks, transcodings, scsearchN:) for Mediora (Apache-2.0)
+
+import "../types.mr"
+import "../http_client.mr"
+import "./generic.mr"
+
+schema ScUser {
+    username: Option[str]
+    permalink: Option[str]
+}
+
+schema ScPublisherMeta {
+    artist: Option[str]
+    album_title: Option[str]
+    release_title: Option[str]
+}
+
+schema ScTranscodingFormat {
+    protocol: Option[str]
+    mime_type: Option[str]
+}
+
+schema ScTranscoding {
+    url: str
+    preset: Option[str]
+    format: Option[ScTranscodingFormat]
+}
+
+schema ScMedia {
+    transcodings: Option[list[ScTranscoding]]
+}
+
+schema ScTrackRaw {
+    id: Option[i64]
+    title: Option[str]
+    description: Option[str]
+    duration: Option[i64]
+    genre: Option[str]
+    created_at: Option[str]
+    release_date: Option[str]
+    artwork_url: Option[str]
+    permalink_url: Option[str]
+    playback_count: Option[i64]
+    likes_count: Option[i64]
+    user: Option[ScUser]
+    publisher_metadata: Option[ScPublisherMeta]
+    media: Option[ScMedia]
+}
+
+schema ScSearchResponse {
+    collection: Option[list[ScTrackRaw]]
+}
+
+schema ScStreamUrlResponse {
+    url: Option[str]
+}
+
+fn is_soundcloud_url(url: str) -> bool {
+    let low = str.lower(url)
+    return str.contains(low, "soundcloud.com/") || str.starts_with(low, "scsearch")
+}
+
+fn parse_scsearch_query(url: str) -> str {
+    let cap = regex.captures("^[Ss][Cc][Ss][Ee][Aa][Rr][Cc][Hh][0-9]*:(.+)$", url).unwrap_or([])
+    if len(cap) >= 2 {
+        return str.trim(cap[1])
+    }
+    return ""
+}
+
+fn parse_scsearch_limit(url: str, default_limit: i64) -> i64 {
+    let cap = regex.captures("^[Ss][Cc][Ss][Ee][Aa][Rr][Cc][Hh]([0-9]+):", url).unwrap_or([])
+    if len(cap) >= 2 {
+        let n = int(cap[1])
+        if n > 0 {
+            return n
+        }
+    }
+    return default_limit
+}
+
+fn extract_sc_client_id(js_text: str) -> str {
+    let cap = regex.captures("client_id\\s*:\\s*\"([0-9a-zA-Z]{32})\"", js_text).unwrap_or([])
+    if len(cap) >= 2 {
+        return cap[1]
+    }
+    return ""
+}
+
+fn fetch_soundcloud_client_id(opts: Options, cookies: list[CookieEntry]) -> str {
+    let resp = http_get_text("https://soundcloud.com/", opts, {}, cookies)
+    if !resp.ok {
+        return ""
+    }
+    let scripts = regex.find_all("https://a-v2\\.sndcdn\\.com/assets/[^\"'\\s]+\\.js", resp.body)
+    var i = len(scripts) - 1
+    var tried = 0
+    while i >= 0 && tried < 6 {
+        let sresp = http_get_text(scripts[i], opts, {}, cookies)
+        if sresp.ok {
+            let cid = extract_sc_client_id(sresp.body)
+            if len(cid) == 32 {
+                return cid
+            }
+        }
+        i = i - 1
+        tried = tried + 1
+    }
+    return ""
+}
+
+fn upgrade_sc_artwork(url: str) -> str {
+    if len(url) == 0 {
+        return ""
+    }
+    return str.replace(url, "-large.", "-t500x500.")
+}
+
+fn parse_soundcloud_track_meta(raw: ScTrackRaw, page_url: str) -> VideoInfo {
+    var info = VideoInfo::empty()
+    info.extractor = "soundcloud"
+    info.extractor_key = "SoundCloud"
+    info.webpage_url = raw.permalink_url.unwrap_or(page_url)
+    info.original_url = page_url
+
+    let tid = raw.id.unwrap_or(0)
+    if tid > 0 {
+        info.id = str(tid)
+    }
+    info.title = raw.title.unwrap_or("track")
+    info.track = info.title
+    info.description = raw.description.unwrap_or("")
+    info.genre = raw.genre.unwrap_or("")
+    info.duration = float(raw.duration.unwrap_or(0)) / 1000.0
+    info.view_count = raw.playback_count.unwrap_or(0)
+    info.like_count = raw.likes_count.unwrap_or(0)
+
+    let art = upgrade_sc_artwork(raw.artwork_url.unwrap_or(""))
+    info.thumbnail = art
+
+    if raw.user.is_some() {
+        let u = raw.user.unwrap_or(ScUser { username: None, permalink: None })
+        info.uploader = u.username.unwrap_or("")
+        info.uploader_id = u.permalink.unwrap_or("")
+        info.channel = info.uploader
+    }
+    if raw.publisher_metadata.is_some() {
+        let pm = raw.publisher_metadata.unwrap_or(ScPublisherMeta { artist: None, album_title: None, release_title: None })
+        let a = pm.artist.unwrap_or("")
+        if len(a) > 0 {
+            info.artist = a
+        }
+        info.album = pm.album_title.unwrap_or("")
+    }
+    if len(info.artist) == 0 {
+        info.artist = info.uploader
+    }
+
+    let rdate = raw.release_date.unwrap_or(raw.created_at.unwrap_or(""))
+    if len(rdate) >= 10 {
+        let day = str.slice(rdate, 0, 10)
+        info.release_date = day
+        info.upload_date = str.replace(day, "-", "")
+        if len(info.upload_date) >= 4 {
+            info.release_year = int(str.slice(info.upload_date, 0, 4))
+        }
+    }
+    return info
+}
+
+fn parse_soundcloud_search_json(json_str: str, limit: i64) -> list[TrackSummary] {
+    var results: list[TrackSummary] = []
+    var max_n = limit
+    if max_n <= 0 {
+        max_n = 10
+    }
+    let parsed = json.parse(json_str, ScSearchResponse)
+    let items = parsed.collection.unwrap_or([])
+    for raw in items {
+        if len(results) >= max_n {
+            break
+        }
+        let tid = raw.id.unwrap_or(0)
+        if tid == 0 {
+            continue
+        }
+        var artist = ""
+        var album = ""
+        if raw.publisher_metadata.is_some() {
+            let pm = raw.publisher_metadata.unwrap_or(ScPublisherMeta { artist: None, album_title: None, release_title: None })
+            artist = pm.artist.unwrap_or("")
+            album = pm.album_title.unwrap_or("")
+        }
+        if len(artist) == 0 && raw.user.is_some() {
+            artist = raw.user.unwrap_or(ScUser { username: None, permalink: None }).username.unwrap_or("")
+        }
+        results.push(TrackSummary {
+            id: str(tid),
+            title: raw.title.unwrap_or(str(tid)),
+            artist: artist,
+            album: album,
+            duration: float(raw.duration.unwrap_or(0)) / 1000.0,
+            thumbnail: upgrade_sc_artwork(raw.artwork_url.unwrap_or("")),
+            url: raw.permalink_url.unwrap_or(""),
+            extractor: "soundcloud",
+            is_live: false
+        })
+    }
+    return results
+}
+
+fn search_soundcloud_tracks(query: str, limit: i64, opts: Options, cookies: list[CookieEntry]) -> list[TrackSummary] {
+    if len(str.trim(query)) == 0 {
+        return []
+    }
+    let client_id = fetch_soundcloud_client_id(opts, cookies)
+    if len(client_id) == 0 {
+        return []
+    }
+    var q = str.replace(str.trim(query), " ", "%20")
+    q = str.replace(q, "&", "%26")
+    var max_n = limit
+    if max_n <= 0 {
+        max_n = 10
+    }
+    let api_url = "https://api-v2.soundcloud.com/search/tracks?q=" + q + "&limit=" + str(max_n) + "&client_id=" + client_id
+    let resp = http_get_text(api_url, opts, {}, cookies)
+    if !resp.ok {
+        return []
+    }
+    return parse_soundcloud_search_json(resp.body, max_n)
+}
+
+fn encode_url_simple(u: str) -> str {
+    var s = str.replace(u, ":", "%3A")
+    s = str.replace(s, "/", "%2F")
+    s = str.replace(s, "?", "%3F")
+    s = str.replace(s, "&", "%26")
+    s = str.replace(s, "=", "%3D")
+    return s
+}
+
+fn resolve_sc_transcodings(raw: ScTrackRaw, client_id: str, opts: Options, cookies: list[CookieEntry]) -> list[Format] {
+    var formats: list[Format] = []
+    if raw.media.is_none() {
+        return formats
+    }
+    let trans = raw.media.unwrap_or(ScMedia { transcodings: None }).transcodings.unwrap_or([])
+    for t in trans {
+        let preset = t.preset.unwrap_or("")
+        if str.starts_with(preset, "abr_") {
+            continue
+        }
+        var proto = "http"
+        var mime = ""
+        if t.format.is_some() {
+            let tf = t.format.unwrap_or(ScTranscodingFormat { protocol: None, mime_type: None })
+            proto = tf.protocol.unwrap_or("http")
+            mime = str.lower(tf.mime_type.unwrap_or(""))
+        }
+        if str.starts_with(proto, "ctr-") || str.starts_with(proto, "cbc-") {
+            continue
+        }
+        var sep = "?"
+        if str.contains(t.url, "?") {
+            sep = "&"
+        }
+        let meta_url = t.url + sep + "client_id=" + client_id
+        let resp = http_get_text(meta_url, opts, {}, cookies)
+        if !resp.ok {
+            continue
+        }
+        let sjson = json.parse(resp.body, ScStreamUrlResponse)
+        let stream_url = sjson.url.unwrap_or("")
+        if len(stream_url) == 0 {
+            continue
+        }
+
+        var f = Format::empty()
+        f.url = stream_url
+        f.vcodec = "none"
+        if str.contains(mime, "ogg") || str.contains(preset, "opus") {
+            f.ext = "opus"
+            f.acodec = "opus"
+            f.abr = 64.0
+            f.tbr = 64.0
+        } else {
+            f.ext = "mp3"
+            f.acodec = "mp3"
+            f.abr = 128.0
+            f.tbr = 128.0
+        }
+        if proto == "hls" || str.contains(t.url, "/hls") {
+            f.protocol = "m3u8_native"
+            f.format_id = "hls_" + preset
+        } else {
+            f.protocol = "https"
+            f.format_id = "http_" + preset
+        }
+        formats.push(f)
+    }
+    return formats
+}
+
+fn extract_soundcloud(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoInfo {
+    var target_url = url
+    if str.starts_with(str.lower(url), "scsearch") {
+        let q = parse_scsearch_query(url)
+        let found = search_soundcloud_tracks(q, 1, opts, cookies)
+        if len(found) == 0 || len(found[0].url) == 0 {
+            var empty = VideoInfo::empty()
+            empty.original_url = url
+            empty.webpage_url = url
+            empty.extractor = "soundcloud"
+            empty.extractor_key = "SoundCloud"
+            return empty
+        }
+        target_url = found[0].url
+    }
+
+    let client_id = fetch_soundcloud_client_id(opts, cookies)
+    if len(client_id) == 0 {
+        var fb = extract_generic(target_url, opts, cookies)
+        fb.extractor = "soundcloud"
+        fb.extractor_key = "SoundCloud"
+        return fb
+    }
+
+    let resolve_url = "https://api-v2.soundcloud.com/resolve?url=" + encode_url_simple(target_url) + "&client_id=" + client_id
+    let resp = http_get_text(resolve_url, opts, {}, cookies)
+    if !resp.ok {
+        var fb = extract_generic(target_url, opts, cookies)
+        fb.extractor = "soundcloud"
+        fb.extractor_key = "SoundCloud"
+        return fb
+    }
+
+    let raw = json.parse(resp.body, ScTrackRaw)
+    var info = parse_soundcloud_track_meta(raw, target_url)
+    info.formats = resolve_sc_transcodings(raw, client_id, opts, cookies)
+    return info
+}

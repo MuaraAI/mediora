@@ -43,9 +43,31 @@ schema Chapter {
     end_time: f32
 }
 
+schema TrackSummary {
+    id: str
+    title: str
+    artist: str
+    album: str
+    duration: f32
+    thumbnail: str
+    url: str
+    extractor: str
+    is_live: bool
+}
+
 schema VideoInfo {
     id: str
     title: str
+    track: str
+    artist: str
+    album: str
+    album_artist: str
+    genre: str
+    release_year: i64
+    release_date: str
+    track_number: i64
+    disc_number: i64
+    tags: list[str]
     description: str
     uploader: str
     uploader_id: str
@@ -268,10 +290,21 @@ impl VideoInfo {
         var thumbs: list[Thumbnail] = []
         var chaps: list[Chapter] = []
         var ents: list[str] = []
+        var tag_list: list[str] = []
         var hdrs: map[str, str] = {}
         return VideoInfo {
             id: "",
             title: "video",
+            track: "",
+            artist: "",
+            album: "",
+            album_artist: "",
+            genre: "",
+            release_year: 0,
+            release_date: "",
+            track_number: 0,
+            disc_number: 0,
+            tags: tag_list,
             description: "",
             uploader: "",
             uploader_id: "",

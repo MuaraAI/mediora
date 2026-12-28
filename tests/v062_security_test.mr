@@ -1,0 +1,55 @@
+// v0.6.2 Security & Code Review Regression tests (Apache-2.0)
+
+import "../src/lib.mr"
+import "../src/server.mr"
+
+test "v0.6.2 url safety and SSRF guardrails" {
+    assert(is_safe_http_url("https://music.youtube.com/watch?v=NMRhx71bGo4"))
+    assert(!is_safe_http_url("file:///etc/passwd"))
+    assert(!is_safe_http_url("http://127.0.0.1:8080/health"))
+    assert(!is_safe_http_url("http://localhost/admin"))
+    assert(!is_safe_http_url("http://169.254.169.254/latest/meta-data/"))
+    assert(!is_safe_http_url("http://10.0.0.1/"))
+    assert(!is_safe_http_url("http://192.168.1.1/"))
+    assert(!is_safe_http_url("http://172.16.0.5/"))
+    assert(!is_safe_http_url("https://user:pass@music.youtube.com/watch?v=abc"))
+
+    assert(is_allowed_media_api_url("https://music.youtube.com/watch?v=NMRhx71bGo4"))
+    assert(is_allowed_media_api_url("https://youtu.be/NMRhx71bGo4"))
+    assert(is_allowed_media_api_url("ytmsearch5:tame impala"))
+    assert(!is_allowed_media_api_url("https://evil.example.com/?q=youtube.com"))
+    assert(!is_allowed_media_api_url("http://127.0.0.1:9000/secret"))
+}
+
+test "v0.6.2 server limit bounds, crlf strip and browse id validation" {
+    assert_eq(parse_bounded_limit("?limit=abc", 10, 50), 10)
+    assert_eq(parse_bounded_limit("?limit=0", 10, 50), 10)
+    assert_eq(parse_bounded_limit("?limit=99999", 10, 50), 50)
+    assert_eq(parse_bounded_limit("?limit=7", 10, 50), 7)
+    assert_eq(strip_crlf("ok\r\nX-Injected: 1"), "okX-Injected: 1")
+    assert(is_valid_browse_id("MPREb_AjwAqo5hI0U"))
+    assert(!is_valid_browse_id("../etc/passwd"))
+    assert(!is_valid_browse_id("abc\"}}"))
+}
+
+test "v0.6.2 replace_ext handles dotted dirs and ffmpeg path guard" {
+    assert_eq(replace_ext("./v1.0/track", "mp3"), "./v1.0/track.mp3")
+    assert_eq(replace_ext("./v1.0/track.webm", "mp3"), "./v1.0/track.mp3")
+    assert_eq(safe_ffmpeg_path("-malicious.mp3"), "./-malicious.mp3")
+    assert_eq(sanitize_filename("..", false), "video")
+    assert_eq(sanitize_filename("-leading", false), "leading")
+}
+
+test "v0.6.2 multiline VTT, SRT commas and 100+ min plain lyrics" {
+    let srt = "00:00:05,500 --> 00:00:08,000\nLine one\nLine two\n\n100:02:10,000 --> 100:02:12,000\nLate line"
+    let lrc = format_lyrics_lrc(srt)
+    assert(str.contains(lrc, "[00:05.50] Line one"))
+    assert(str.contains(lrc, "[00:05.50] Line two"))
+    let plain = format_lyrics_plain(srt)
+    assert(str.contains(plain, "Late line"))
+}
+
+test "v0.6.2 json escape covers control characters" {
+    let esc = json_escape_str("a\"b\\c\nd\re\tf")
+    assert_eq(esc, "a\\\"b\\\\c\\nd\\re\\tf")
+}

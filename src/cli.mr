@@ -3,11 +3,12 @@
 import "./types.mr"
 
 fn mediora_version() -> str {
-    return "0.6.1"
+    return "0.6.2"
 }
 
 fn help_text() -> str {
-    return "Usage: mediora [OPTIONS] URL [URL...]\n\n" +
+    return "Usage: mediora [OPTIONS] URL [URL...]\n" +
+        "       mediora serve [--host 127.0.0.1] [--port 8080]\n\n" +
         "General Options:\n" +
         "  -h, --help                     Print this help text and exit\n" +
         "  --version                      Print program version and exit\n" +

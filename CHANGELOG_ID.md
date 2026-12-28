@@ -4,6 +4,17 @@
 
 Semua perubahan penting pada **Mediora** dicatat di berkas ini.
 
+## [0.6.2] - 2026-12-28
+
+### Ditambahkan & Ditingkatkan
+- **Metadata & Template Musik Inti**: Menambahkan `TrackSummary`, `AudioStreamInfo`, dan field musik pada `VideoInfo` (`track`, `artist`, `album`, `album_artist`, `genre`, `release_year`, `release_date`, `track_number`, `disc_number`, `tags`), serta token template output (`%(track)s`, `%(artist)s`, `%(album)s`, `%(track_number)s`, dll.).
+- **Sorting Format Audio (`-S`) & Post-Processing**: Mengimplementasikan `sort_formats_by_spec` / `select_formats_sorted` dan menghubungkan `--embed-metadata`, `--write-thumbnail`, `--embed-thumbnail`, serta `--write-subs` / `--write-auto-subs`.
+- **YouTube Music (`WEB_REMIX`) & Playlist**: Pencarian resmi song, album, dan artist (`ytmsearchN:`, `type=song|album|artist`), browse track album & artist, chapter dari deskripsi, filter `is_live`, related/Up-Next `lockupViewModel`, pembersihan suffix `" - Topic"`, dan upgrade cover art HD (`=w544-h544-l90-rj`).
+- **Lirik Sinkron (`LRC` & Plain)**: Menambahkan `format_lyrics_lrc()` dan `format_lyrics_plain()` untuk XML timedtext YouTube, WebVTT (termasuk multi-line cue), dan SRT.
+- **Server HTTP API Musik (`mediora serve`)**: Server REST lokal dengan CORS (`GET /health`, `/api/search`, `/api/album`, `/api/artist`, `/api/playlist`, `/api/related`, `/api/info`, `/api/stream`, `/api/play` redirect `302`, `/api/lyrics`) untuk app Android, Flutter, React Native, dan Web.
+- **SoundCloud API v2 Extractor (`src/extractors/soundcloud.mr`)**: Resolusi track API v2 awal, transcoding, dan dukungan `scsearchN:`.
+- **Hardening Keamanan & Perbaikan Bug**: Validasi URL/SSRF (`is_safe_http_url`, `is_allowed_media_api_url`), batas aman `?limit=` & `--port`, strip CRLF header, perbaikan `sanitize_filename` / `safe_ffmpeg_path` / `replace_ext`, exact match arsip, cleanup temp file, dan escaping karakter kontrol `json_escape_str`.
+
 ## [0.6.1] - 2026-12-09
 
 ### Ditambahkan & Ditingkatkan

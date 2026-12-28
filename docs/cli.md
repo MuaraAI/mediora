@@ -1,9 +1,10 @@
 [English](cli.md) | [Bahasa Indonesia](cli_ID.md)
 
-# Mediora CLI Reference (`v0.6.0`)
+# Mediora CLI Reference (`v0.6.2`)
 
 ```bash
 mediora [OPTIONS] URL [URL...]
+mediora serve [--host 127.0.0.1] [--port 8080]
 ```
 
 ## General & Batch Options
@@ -11,7 +12,7 @@ mediora [OPTIONS] URL [URL...]
 | Flag | Description |
 | :--- | :--- |
 | `-h`, `--help` | Print help text and exit |
-| `--version` | Print Mediora version (`0.5.0`) and exit |
+| `--version` | Print Mediora version (`0.6.2`) and exit |
 | `-i`, `--ignore-errors` | Continue on download or post-processing errors |
 | `-a`, `--batch-file FILE` | Read URLs from a text file (one URL per line, `#` comments ignored) |
 
@@ -108,4 +109,22 @@ mediora -N 8 --cookies cookies.txt --proxy http://127.0.0.1:8080 <URL>
 
 # Batch download with archive tracking
 mediora -a urls.txt --download-archive downloaded.txt
+
+# Start the local Music HTTP REST API server
+mediora serve --host 127.0.0.1 --port 8080
 ```
+
+## Music HTTP API Server (`mediora serve`)
+
+| Endpoint | Description |
+| :--- | :--- |
+| `GET /health` | Health check and server version |
+| `GET /api/search?q=...&type=song\|album\|artist\|live\|all&limit=10` | Search YouTube Music songs, albums, artists, or videos |
+| `GET /api/album?id=MPREb_...&limit=50` | Fetch tracks in a YouTube Music album |
+| `GET /api/artist?id=UC...&limit=20` | Fetch an artist's top songs |
+| `GET /api/playlist?url=...&limit=25` | Fetch tracks in a playlist |
+| `GET /api/related?url=...&limit=15` | Fetch Up Next / autoplay recommendations |
+| `GET /api/info?url=...` | Return full `VideoInfo` metadata, chapters, tags, and formats |
+| `GET /api/stream?url=...&format=ba&sort=abr` | Resolve direct audio stream URL as JSON |
+| `GET /api/play?url=...&format=ba&sort=abr` | `302` redirect to the audio stream for direct player playback |
+| `GET /api/lyrics?url=...&lang=en&format=lrc\|plain\|raw` | Fetch subtitles/lyrics formatted as LRC, plain text, or raw |
