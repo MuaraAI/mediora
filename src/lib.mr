@@ -13,13 +13,34 @@ schema Mediora {
     options: Options
 }
 
+schema AudioStreamInfo {
+    ok: bool
+    id: str
+    title: str
+    track: str
+    artist: str
+    album: str
+    duration: f32
+    thumbnail: str
+    stream_url: str
+    ext: str
+    acodec: str
+    abr: f32
+    error_message: str
+}
+
 fn is_in_archive(archive_path: str, extractor: str, id: str) -> bool {
     if len(archive_path) == 0 || len(id) == 0 || !fs.exists(archive_path) {
         return false
     }
     let content = fs.read(archive_path)
     let needle = extractor + " " + id
-    return str.contains(content, needle)
+    for raw_line in str.split(content, "\n") {
+        if str.trim(raw_line) == needle {
+            return true
+        }
+    }
+    return false
 }
 
 fn record_in_archive(archive_path: str, extractor: str, id: str) {
@@ -50,6 +71,159 @@ impl Mediora {
     fn extract_info(self, url: str) -> VideoInfo {
         let cookies = load_cookies(self.options.cookies_file)
         return extract_info_for_url(url, self.options, cookies)
+    }
+
+    fn search(self, query: str, limit: i64) -> list[TrackSummary] {
+        return self.search_filtered(query, limit, "all")
+    }
+
+    fn search_filtered(self, query: str, limit: i64, search_type: str) -> list[TrackSummary] {
+        let cookies = load_cookies(self.options.cookies_file)
+        var q = str.trim(query)
+        var max_n = limit
+        if str.starts_with(str.lower(q), "scsearch") {
+            max_n = parse_scsearch_limit(q, limit)
+            q = parse_scsearch_query(q)
+            return search_soundcloud_tracks(q, max_n, self.options, cookies)
+        }
+        if str.starts_with(str.lower(q), "ytmsearch") {
+            max_n = parse_ytsearch_limit(q, limit)
+            q = parse_ytsearch_query(q)
+            return search_ytmusic_songs(q, max_n, self.options, cookies)
+        }
+        if str.starts_with(str.lower(q), "ytsearch") {
+            max_n = parse_ytsearch_limit(q, limit)
+            q = parse_ytsearch_query(q)
+        }
+        return search_youtube_tracks_filtered(q, max_n, search_type, self.options, cookies)
+    }
+
+    fn get_related(self, url_or_id: str, limit: i64) -> list[TrackSummary] {
+        let cookies = load_cookies(self.options.cookies_file)
+        if is_youtube_url(url_or_id) || len(url_or_id) == 11 {
+            return extract_youtube_related(url_or_id, limit, self.options, cookies)
+        }
+        return []
+    }
+
+    fn get_audio_stream(self, url_or_query: str) -> AudioStreamInfo {
+        let info = self.extract_info(url_or_query)
+        if len(info.formats) == 0 {
+            return AudioStreamInfo {
+                ok: false,
+                id: info.id,
+                title: info.title,
+                track: info.track,
+                artist: info.artist,
+                album: info.album,
+                duration: info.duration,
+                thumbnail: info.thumbnail,
+                stream_url: "",
+                ext: "",
+                acodec: "",
+                abr: 0.0,
+                error_message: "No audio formats found for " + url_or_query
+            }
+        }
+        var spec = self.options.format
+        if spec == "bv*+ba/b" || len(spec) == 0 {
+            spec = "ba/ba*/b"
+        }
+        let sel = select_formats_sorted(info, spec, "", self.options.format_sort)
+        if !sel.ok || len(sel.formats) == 0 {
+            return AudioStreamInfo {
+                ok: false,
+                id: info.id,
+                title: info.title,
+                track: info.track,
+                artist: info.artist,
+                album: info.album,
+                duration: info.duration,
+                thumbnail: info.thumbnail,
+                stream_url: "",
+                ext: "",
+                acodec: "",
+                abr: 0.0,
+                error_message: sel.error_message
+            }
+        }
+        let f = sel.formats[0]
+        var track_name = info.track
+        if len(track_name) == 0 {
+            track_name = info.title
+        }
+        var artist_name = info.artist
+        if len(artist_name) == 0 {
+            artist_name = info.uploader
+        }
+        return AudioStreamInfo {
+            ok: true,
+            id: info.id,
+            title: info.title,
+            track: track_name,
+            artist: artist_name,
+            album: info.album,
+            duration: info.duration,
+            thumbnail: info.thumbnail,
+            stream_url: f.url,
+            ext: f.ext,
+            acodec: f.acodec,
+            abr: f.abr,
+            error_message: ""
+        }
+    }
+
+    fn get_playlist(self, url: str, limit: i64) -> list[TrackSummary] {
+        let cookies = load_cookies(self.options.cookies_file)
+        if is_youtube_url(url) {
+            return extract_youtube_playlist(url, limit, self.options, cookies)
+        }
+        return []
+    }
+
+    fn get_album(self, browse_id: str, limit: i64) -> list[TrackSummary] {
+        let cookies = load_cookies(self.options.cookies_file)
+        var bid = str.trim(browse_id)
+        let bcap = regex.captures("browse/(MPREb_[A-Za-z0-9_-]+)", bid).unwrap_or([])
+        if len(bcap) >= 2 {
+            bid = bcap[1]
+        }
+        return browse_ytmusic_tracks(bid, limit, true, self.options, cookies)
+    }
+
+    fn get_artist_top_songs(self, channel_id: str, limit: i64) -> list[TrackSummary] {
+        let cookies = load_cookies(self.options.cookies_file)
+        var cid = str.trim(channel_id)
+        let ccap = regex.captures("channel/(UC[A-Za-z0-9_-]+)", cid).unwrap_or([])
+        if len(ccap) >= 2 {
+            cid = ccap[1]
+        }
+        return browse_ytmusic_tracks(cid, limit, false, self.options, cookies)
+    }
+
+    fn get_lyrics(self, url: str, lang: str) -> str {
+        return self.get_lyrics_formatted(url, lang, "raw")
+    }
+
+    fn get_lyrics_formatted(self, url: str, lang: str, format: str) -> str {
+        let cookies = load_cookies(self.options.cookies_file)
+        let info = extract_info_for_url(url, self.options, cookies)
+        for sub in info.subtitles {
+            if subtitle_matches_langs(sub.lang, lang) && is_safe_http_url(sub.url) {
+                let resp = http_get_text(sub.url, self.options, {}, cookies)
+                if resp.ok {
+                    let f = str.lower(str.trim(format))
+                    if f == "lrc" {
+                        return format_lyrics_lrc(resp.body)
+                    }
+                    if f == "plain" || f == "text" {
+                        return format_lyrics_plain(resp.body)
+                    }
+                    return resp.body
+                }
+            }
+        }
+        return ""
     }
 
     fn download(self, url: str) -> DownloadResult {
@@ -102,7 +276,7 @@ impl Mediora {
             print(info.id)
         }
 
-        let sel = select_formats(info, self.options.format, self.options.merge_output_format)
+        let sel = select_formats_sorted(info, self.options.format, self.options.merge_output_format, self.options.format_sort)
         if !sel.ok {
             return DownloadResult {
                 success: false,
@@ -178,15 +352,30 @@ impl Mediora {
             }
             let dv = download_format(vfmt, vtmp, self.options, cookies)
             if !dv.success {
+                if fs.exists(vtmp) {
+                    fs.remove(vtmp)
+                }
                 return dv
             }
             let da = download_format(afmt, atmp, self.options, cookies)
             if !da.success {
+                if fs.exists(vtmp) {
+                    fs.remove(vtmp)
+                }
+                if fs.exists(atmp) {
+                    fs.remove(atmp)
+                }
                 return da
             }
             total_bytes = dv.bytes_downloaded + da.bytes_downloaded
 
             let mux = mux_video_audio(vtmp, atmp, out_path)
+            if fs.exists(vtmp) {
+                fs.remove(vtmp)
+            }
+            if fs.exists(atmp) {
+                fs.remove(atmp)
+            }
             if !mux.ok {
                 return DownloadResult {
                     success: false,
@@ -197,12 +386,6 @@ impl Mediora {
                     elapsed_ms: time.now_ms() - t0,
                     error_message: "ffmpeg merge failed: " + mux.error_message
                 }
-            }
-            if fs.exists(vtmp) {
-                fs.remove(vtmp)
-            }
-            if fs.exists(atmp) {
-                fs.remove(atmp)
             }
         } else {
             if !self.options.quiet {
@@ -237,6 +420,53 @@ impl Mediora {
                 fs.remove(final_path)
             }
             final_path = audio_out
+        }
+
+        var cur_ext = sel.merged_ext
+        if self.options.extract_audio {
+            if self.options.audio_format == "best" || len(self.options.audio_format) == 0 {
+                cur_ext = "mp3"
+            } else {
+                cur_ext = self.options.audio_format
+            }
+        }
+
+        if self.options.embed_metadata {
+            let meta_tmp = final_path + ".meta." + cur_ext
+            let mp = embed_metadata_file(final_path, meta_tmp, info)
+            if mp.ok && fs.exists(meta_tmp) {
+                fs.remove(final_path)
+                fs.rename(meta_tmp, final_path)
+            }
+        }
+
+        if (self.options.write_thumbnail || self.options.embed_thumbnail) && len(info.thumbnail) > 0 {
+            let text_ext = thumbnail_ext_from_url(info.thumbnail)
+            let thumb_path = replace_ext(final_path, text_ext)
+            let tok = http_download_file(info.thumbnail, thumb_path, self.options)
+            if tok && self.options.embed_thumbnail {
+                let cov_tmp = final_path + ".cover." + cur_ext
+                let ep = embed_thumbnail_file(final_path, thumb_path, cov_tmp, cur_ext)
+                if ep.ok && fs.exists(cov_tmp) {
+                    fs.remove(final_path)
+                    fs.rename(cov_tmp, final_path)
+                }
+                if !self.options.write_thumbnail && fs.exists(thumb_path) {
+                    fs.remove(thumb_path)
+                }
+            }
+        }
+
+        if self.options.write_subs || self.options.write_auto_subs {
+            for sub in info.subtitles {
+                let want = (self.options.write_subs && !sub.is_auto) || (self.options.write_auto_subs && sub.is_auto)
+                if want && subtitle_matches_langs(sub.lang, self.options.sub_langs) && is_safe_http_url(sub.url) {
+                    let safe_lang = sanitize_filename(sub.lang, true)
+                    let safe_ext = sanitize_filename(sub.ext, true)
+                    let sub_path = replace_ext(final_path, safe_lang + "." + safe_ext)
+                    http_download_file(sub.url, sub_path, self.options)
+                }
+            }
         }
 
         if self.options.write_info_json {

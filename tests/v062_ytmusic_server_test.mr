@@ -1,0 +1,72 @@
+// v0.6.2 YouTube Music, Chapters, Search, Playlist & Server tests (Apache-2.0)
+
+import "../src/lib.mr"
+import "../src/server.mr"
+
+test "v0.6.2 youtube music url and ytmsearch parsing" {
+    assert(is_youtube_url("https://music.youtube.com/watch?v=dQw4w9WgXcQ"))
+    assert(is_youtube_music_url("https://music.youtube.com/watch?v=dQw4w9WgXcQ"))
+    assert(is_youtube_url("ytmsearch5:indie pop"))
+    assert(is_youtube_music_url("ytmsearch5:indie pop"))
+    assert_eq(parse_ytsearch_query("ytmsearch5:indie pop"), "indie pop")
+    assert_eq(parse_ytsearch_limit("ytmsearch5:indie pop", 10), 5)
+    assert_eq(parse_ytsearch_limit("ytsearch:lofi", 10), 10)
+}
+
+test "v0.6.2 chapter parsing from description" {
+    let desc = "Full album stream\n0:00 Intro\n01:30 Midnight Drive\n04:45 Outro"
+    let chs = parse_chapters_from_description(desc, 360.0)
+    assert_eq(len(chs), 3)
+    assert_eq(chs[0].title, "Intro")
+    assert_eq(chs[0].start_time, 0.0)
+    assert_eq(chs[0].end_time, 90.0)
+    assert_eq(chs[1].title, "Midnight Drive")
+    assert_eq(chs[1].start_time, 90.0)
+    assert_eq(chs[1].end_time, 285.0)
+    assert_eq(chs[2].title, "Outro")
+    assert_eq(chs[2].end_time, 360.0)
+}
+
+test "v0.6.2 youtube multi-result search parsing" {
+    let fake_html = "{\"videoRenderer\":{\"videoId\":\"aaa111BBB22\",\"title\":{\"runs\":[{\"text\":\"Song One\"}]},\"ownerText\":{\"runs\":[{\"text\":\"Artist A\"}]},\"lengthText\":{\"simpleText\":\"3:15\"}}}," +
+        "{\"videoRenderer\":{\"videoId\":\"ccc333DDD44\",\"title\":{\"runs\":[{\"text\":\"Song Two\"}]},\"ownerText\":{\"runs\":[{\"text\":\"Artist B\"}]},\"lengthText\":{\"simpleText\":\"4:05\"}}}"
+    let res = parse_youtube_search_results(fake_html, 10)
+    assert_eq(len(res), 2)
+    assert_eq(res[0].id, "aaa111BBB22")
+    assert_eq(res[0].title, "Song One")
+    assert_eq(res[0].artist, "Artist A")
+    assert_eq(res[0].duration, 195.0)
+    assert_eq(res[1].id, "ccc333DDD44")
+    assert_eq(res[1].duration, 245.0)
+}
+
+test "v0.6.2 youtube playlist track parsing" {
+    let fake_pl = "{\"playlistVideoRenderer\":{\"videoId\":\"xxx111YYY22\",\"title\":{\"runs\":[{\"text\":\"Track 1\"}]},\"shortBylineText\":{\"runs\":[{\"text\":\"Band X\"}]},\"lengthSeconds\":\"200\"}}," +
+        "{\"playlistVideoRenderer\":{\"videoId\":\"zzz333WWW44\",\"title\":{\"runs\":[{\"text\":\"Track 2\"}]},\"shortBylineText\":{\"runs\":[{\"text\":\"Band Y\"}]},\"lengthSeconds\":\"180\"}}"
+    let tracks = parse_youtube_playlist_tracks(fake_pl, 25)
+    assert_eq(len(tracks), 2)
+    assert_eq(tracks[0].id, "xxx111YYY22")
+    assert_eq(tracks[0].artist, "Band X")
+    assert_eq(tracks[0].duration, 200.0)
+    assert_eq(tracks[1].id, "zzz333WWW44")
+}
+
+test "v0.6.2 populate music metadata splits artist and track" {
+    var info = VideoInfo::empty()
+    info.title = "Tame Impala - Let It Happen"
+    info.uploader = "Tame Impala"
+    let out = populate_music_metadata(info, "https://music.youtube.com/watch?v=dQw4w9WgXcQ")
+    assert_eq(out.extractor, "youtube_music")
+    assert_eq(out.artist, "Tame Impala")
+    assert_eq(out.track, "Let It Happen")
+}
+
+test "v0.6.2 server query param parser" {
+    assert_eq(get_query_param("?q=lofi+hip+hop&limit=5", "q"), "lofi hip hop")
+    assert_eq(get_query_param("?q=lofi+hip+hop&limit=5", "limit"), "5")
+    assert_eq(get_query_param("url=https%3A%2F%2Fmusic.youtube.com%2Fwatch%3Fv%3Dabc", "url"), "https://music.youtube.com/watch?v=abc")
+    assert_eq(audio_mime_for_ext("m4a"), "audio/mp4")
+    assert_eq(audio_mime_for_ext("opus"), "audio/webm")
+    assert_eq(audio_mime_for_ext("mp3"), "audio/mpeg")
+    assert_eq(audio_mime_for_ext("flac"), "audio/flac")
+}

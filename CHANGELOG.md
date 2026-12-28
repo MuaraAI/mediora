@@ -4,6 +4,17 @@
 
 All notable changes to **Mediora** are documented in this file.
 
+## [0.6.2] - 2026-12-28
+
+### Added & Improved
+- **Music Core Metadata & Templates**: Added `TrackSummary`, `AudioStreamInfo`, and music metadata fields on `VideoInfo` (`track`, `artist`, `album`, `album_artist`, `genre`, `release_year`, `release_date`, `track_number`, `disc_number`, `tags`), plus matching output template tokens (`%(track)s`, `%(artist)s`, `%(album)s`, `%(track_number)s`, etc.).
+- **Audio Format Sorting (`-S`) & Post-Processing**: Implemented `sort_formats_by_spec` / `select_formats_sorted` (`abr`, `ext:m4a`, `acodec:opus`, `+` ascending) and wired `--embed-metadata` (full music tags), `--write-thumbnail`, `--embed-thumbnail`, and `--write-subs` / `--write-auto-subs`.
+- **YouTube Music (`WEB_REMIX`) & Playlists**: Native song, album, and artist search (`ytmsearchN:` and `type=song|album|artist`), `/browse` album & artist track listing, description chapter parsing, `is_live` filtering, `lockupViewModel` related/Up-Next tracks, topic suffix stripping, and HD (`=w544-h544-l90-rj`) cover art upgrades.
+- **Synced Lyrics (`LRC` & Plain)**: Added `format_lyrics_lrc()` and `format_lyrics_plain()` supporting YouTube XML timedtext, WebVTT (including multi-line cues), and SRT comma decimals.
+- **Music HTTP API Server (`mediora serve`)**: Added local REST server with CORS (`GET /health`, `/api/search`, `/api/album`, `/api/artist`, `/api/playlist`, `/api/related`, `/api/info`, `/api/stream`, `/api/play` `302` redirect, `/api/lyrics`) for Android, Flutter, React Native, and Web music apps.
+- **SoundCloud API v2 Extractor (`src/extractors/soundcloud.mr`)**: Initial native API v2 track resolution, transcodings, and `scsearchN:` support.
+- **Security & Correctness Hardening**: SSRF/URL validation (`is_safe_http_url`, `is_allowed_media_api_url`), bounded integer `?limit=` and `--port` parsing, CRLF stripping on dynamic headers, `sanitize_filename` / `safe_ffmpeg_path` / `replace_ext` fixes, exact-line archive matching, temp file cleanup on mux/audio failure, and `json_escape_str` control-char escaping.
+
 ## [0.6.1] - 2026-12-09
 
 ### Added & Improved

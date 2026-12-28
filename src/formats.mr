@@ -188,9 +188,143 @@ fn strip_brackets(token: str) -> str {
     return str.trim(parts[0])
 }
 
+fn compare_sort_key(a: Format, b: Format, raw_token: str) -> i64 {
+    var tok = str.trim(raw_token)
+    if len(tok) == 0 {
+        return 0
+    }
+    var asc = false
+    if str.starts_with(tok, "+") {
+        asc = true
+        tok = str.trim(str.slice(tok, 1, len(tok)))
+    } else if str.starts_with(tok, "-") {
+        tok = str.trim(str.slice(tok, 1, len(tok)))
+    }
+
+    var cmp: i64 = 0
+    if str.contains(tok, ":") {
+        let kv = str.split(tok, ":")
+        let key = str.lower(str.trim(kv[0]))
+        let pref = str.lower(str.trim(kv[1]))
+        var av = ""
+        var bv = ""
+        if key == "ext" {
+            av = str.lower(a.ext)
+            bv = str.lower(b.ext)
+        } else if key == "acodec" {
+            av = str.lower(a.acodec)
+            bv = str.lower(b.acodec)
+        } else if key == "vcodec" {
+            av = str.lower(a.vcodec)
+            bv = str.lower(b.vcodec)
+        } else if key == "proto" || key == "protocol" {
+            av = str.lower(a.protocol)
+            bv = str.lower(b.protocol)
+        } else if key == "lang" || key == "language" {
+            av = str.lower(a.language)
+            bv = str.lower(b.language)
+        } else {
+            return 0
+        }
+        var am = 0
+        var bm = 0
+        if str.contains(av, pref) {
+            am = 1
+        }
+        if str.contains(bv, pref) {
+            bm = 1
+        }
+        if am > bm {
+            cmp = 1
+        } else if am < bm {
+            cmp = -1
+        }
+    } else {
+        let key = str.lower(tok)
+        var av: f32 = 0.0
+        var bv: f32 = 0.0
+        if key == "abr" {
+            av = a.abr
+            bv = b.abr
+        } else if key == "tbr" || key == "br" {
+            av = a.tbr
+            bv = b.tbr
+        } else if key == "vbr" {
+            av = a.vbr
+            bv = b.vbr
+        } else if key == "fps" {
+            av = a.fps
+            bv = b.fps
+        } else if key == "res" || key == "height" {
+            av = float(a.height)
+            bv = float(b.height)
+        } else if key == "width" {
+            av = float(a.width)
+            bv = float(b.width)
+        } else if key == "size" || key == "filesize" {
+            av = float(a.filesize)
+            bv = float(b.filesize)
+        } else if key == "quality" {
+            av = float(a.quality)
+            bv = float(b.quality)
+        } else {
+            return 0
+        }
+        if av > bv {
+            cmp = 1
+        } else if av < bv {
+            cmp = -1
+        }
+    }
+
+    if asc {
+        return -cmp
+    }
+    return cmp
+}
+
+fn sort_formats_by_spec(formats: list[Format], sort_spec: str) -> list[Format] {
+    if len(str.trim(sort_spec)) == 0 {
+        return sort_formats_desc(formats)
+    }
+    var arr: list[Format] = []
+    for f in formats {
+        arr.push(f)
+    }
+    let keys = str.split(sort_spec, ",")
+    let n = len(arr)
+    for i in 0..n {
+        var j = i + 1
+        while j < n {
+            var decided = 0
+            for k in keys {
+                let c = compare_sort_key(arr[j], arr[i], k)
+                if c != 0 {
+                    decided = c
+                    break
+                }
+            }
+            if decided == 0 && format_score(arr[j]) > format_score(arr[i]) {
+                decided = 1
+            }
+            if decided > 0 {
+                let tmp = arr[i]
+                arr[i] = arr[j]
+                arr[j] = tmp
+            }
+            j = j + 1
+        }
+    }
+    return arr
+}
+
 fn select_single_atom(formats: list[Format], atom: str) -> list[Format] {
+    return select_single_atom_sorted(formats, atom, "")
+}
+
+fn select_single_atom_sorted(formats: list[Format], atom: str, sort_spec: str) -> list[Format] {
     let filtered = filter_formats_by_brackets(formats, atom)
-    let sorted = sort_formats_desc(filtered)
+    let sorted = sort_formats_by_spec(filtered, sort_spec)
     let base = strip_brackets(atom)
 
     if base == "best" || base == "b" {
@@ -281,6 +415,10 @@ fn select_single_atom(formats: list[Format], atom: str) -> list[Format] {
 }
 
 fn select_formats(info: VideoInfo, spec: str, merge_ext: str) -> SelectedFormats {
+    return select_formats_sorted(info, spec, merge_ext, "")
+}
+
+fn select_formats_sorted(info: VideoInfo, spec: str, merge_ext: str, sort_spec: str) -> SelectedFormats {
     if len(info.formats) == 0 {
         return SelectedFormats {
             ok: false,
@@ -297,8 +435,8 @@ fn select_formats(info: VideoInfo, spec: str, merge_ext: str) -> SelectedFormats
         if str.contains(expr, "+") {
             let pair = str.split(expr, "+")
             if len(pair) == 2 {
-                let left = select_single_atom(info.formats, str.trim(pair[0]))
-                let right = select_single_atom(info.formats, str.trim(pair[1]))
+                let left = select_single_atom_sorted(info.formats, str.trim(pair[0]), sort_spec)
+                let right = select_single_atom_sorted(info.formats, str.trim(pair[1]), sort_spec)
                 if len(left) > 0 && len(right) > 0 {
                     let vf = left[0]
                     let af = right[0]
@@ -331,7 +469,7 @@ fn select_formats(info: VideoInfo, spec: str, merge_ext: str) -> SelectedFormats
                 }
             }
         } else {
-            let picked = select_single_atom(info.formats, expr)
+            let picked = select_single_atom_sorted(info.formats, expr, sort_spec)
             if len(picked) > 0 {
                 return SelectedFormats {
                     ok: true,

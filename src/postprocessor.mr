@@ -13,13 +13,28 @@ fn has_ffmpeg() -> bool {
     return res.status == 0
 }
 
+fn safe_ffmpeg_path(p: str) -> str {
+    var clean = str.replace(p, "\0", "")
+    if str.starts_with(clean, "-") {
+        clean = "./" + clean
+    }
+    return clean
+}
+
+fn sanitize_meta_value(v: str) -> str {
+    var s = str.replace(v, "\r", " ")
+    s = str.replace(s, "\n", " ")
+    s = str.replace(s, "\0", "")
+    return str.trim(s)
+}
+
 fn mux_video_audio(video_path: str, audio_path: str, out_path: str) -> PostProcessResult {
     let res = proc.run("ffmpeg", [
         "-y", "-hide_banner", "-loglevel", "error",
-        "-i", video_path,
-        "-i", audio_path,
+        "-i", safe_ffmpeg_path(video_path),
+        "-i", safe_ffmpeg_path(audio_path),
         "-c", "copy",
-        out_path
+        safe_ffmpeg_path(out_path)
     ])
     if res.status == 0 {
         return PostProcessResult { ok: true, output_path: out_path, error_message: "" }
@@ -54,42 +69,86 @@ fn extract_audio(input_path: str, out_path: str, audio_format: str, audio_qualit
     let codec = audio_codec_for_format(audio_format)
     var args: list[str] = [
         "-y", "-hide_banner", "-loglevel", "error",
-        "-i", input_path,
+        "-i", safe_ffmpeg_path(input_path),
         "-vn",
         "-c:a", codec
     ]
-    if codec != "copy" && codec != "flac" && codec != "pcm_s16le" && len(audio_quality) > 0 {
+    if codec != "copy" && codec != "flac" && codec != "pcm_s16le" && regex.is_match("^[0-9]+(\\.[0-9]+)?$", str.trim(audio_quality)) {
         args.push("-q:a")
-        args.push(audio_quality)
+        args.push(str.trim(audio_quality))
     }
-    args.push(out_path)
+    args.push(safe_ffmpeg_path(out_path))
 
     let res = proc.run("ffmpeg", args)
     if res.status == 0 {
         return PostProcessResult { ok: true, output_path: out_path, error_message: "" }
     }
     return PostProcessResult { ok: false, output_path: out_path, error_message: res.stderr }
+}
+
+fn build_metadata_args(info: VideoInfo) -> list[str] {
+    var args: list[str] = []
+    var track_title = info.track
+    if len(track_title) == 0 {
+        track_title = info.title
+    }
+    if len(track_title) > 0 {
+        args.push("-metadata")
+        args.push("title=" + sanitize_meta_value(track_title))
+    }
+    var artist_name = info.artist
+    if len(artist_name) == 0 {
+        artist_name = info.uploader
+    }
+    if len(artist_name) > 0 {
+        args.push("-metadata")
+        args.push("artist=" + sanitize_meta_value(artist_name))
+    }
+    if len(info.album) > 0 {
+        args.push("-metadata")
+        args.push("album=" + sanitize_meta_value(info.album))
+    }
+    if len(info.album_artist) > 0 {
+        args.push("-metadata")
+        args.push("album_artist=" + sanitize_meta_value(info.album_artist))
+    }
+    if len(info.genre) > 0 {
+        args.push("-metadata")
+        args.push("genre=" + sanitize_meta_value(info.genre))
+    }
+    var date_val = info.release_date
+    if len(date_val) == 0 && info.release_year > 0 {
+        date_val = str(info.release_year)
+    }
+    if len(date_val) == 0 && len(info.upload_date) >= 4 {
+        date_val = info.upload_date
+    }
+    if len(date_val) > 0 {
+        args.push("-metadata")
+        args.push("date=" + sanitize_meta_value(date_val))
+    }
+    if info.track_number > 0 {
+        args.push("-metadata")
+        args.push("track=" + str(info.track_number))
+    }
+    if info.disc_number > 0 {
+        args.push("-metadata")
+        args.push("disc=" + str(info.disc_number))
+    }
+    return args
 }
 
 fn embed_metadata_file(input_path: str, out_path: str, info: VideoInfo) -> PostProcessResult {
     var args: list[str] = [
         "-y", "-hide_banner", "-loglevel", "error",
-        "-i", input_path,
+        "-i", safe_ffmpeg_path(input_path),
         "-c", "copy"
     ]
-    if len(info.title) > 0 {
-        args.push("-metadata")
-        args.push("title=" + info.title)
+    let meta = build_metadata_args(info)
+    for m in meta {
+        args.push(m)
     }
-    if len(info.uploader) > 0 {
-        args.push("-metadata")
-        args.push("artist=" + info.uploader)
-    }
-    if len(info.upload_date) >= 4 {
-        args.push("-metadata")
-        args.push("date=" + info.upload_date)
-    }
-    args.push(out_path)
+    args.push(safe_ffmpeg_path(out_path))
 
     let res = proc.run("ffmpeg", args)
     if res.status == 0 {
@@ -98,14 +157,199 @@ fn embed_metadata_file(input_path: str, out_path: str, info: VideoInfo) -> PostP
     return PostProcessResult { ok: false, output_path: out_path, error_message: res.stderr }
 }
 
+fn embed_thumbnail_file(input_path: str, thumb_path: str, out_path: str, audio_ext: str) -> PostProcessResult {
+    let ext = str.lower(audio_ext)
+    var args: list[str] = [
+        "-y", "-hide_banner", "-loglevel", "error",
+        "-i", safe_ffmpeg_path(input_path),
+        "-i", safe_ffmpeg_path(thumb_path),
+        "-map", "0:a",
+        "-map", "1:0",
+        "-c", "copy"
+    ]
+    if ext == "mp3" {
+        args.push("-id3v2_version")
+        args.push("3")
+        args.push("-metadata:s:v")
+        args.push("title=Album cover")
+        args.push("-metadata:s:v")
+        args.push("comment=Cover (front)")
+    } else if ext == "m4a" || ext == "mp4" {
+        args.push("-disposition:v:0")
+        args.push("attached_pic")
+    } else {
+        return PostProcessResult {
+            ok: false,
+            output_path: input_path,
+            error_message: "Thumbnail embedding not supported for ." + ext
+        }
+    }
+    args.push(safe_ffmpeg_path(out_path))
+
+    let res = proc.run("ffmpeg", args)
+    if res.status == 0 {
+        return PostProcessResult { ok: true, output_path: out_path, error_message: "" }
+    }
+    return PostProcessResult { ok: false, output_path: input_path, error_message: res.stderr }
+}
+
+fn thumbnail_ext_from_url(url: str) -> str {
+    let clean = str.lower(str.split(url, "?")[0])
+    if str.ends_with(clean, ".png") {
+        return "png"
+    }
+    if str.ends_with(clean, ".webp") {
+        return "webp"
+    }
+    return "jpg"
+}
+
+fn subtitle_matches_langs(sub_lang: str, sub_langs_spec: str) -> bool {
+    let spec = str.lower(str.trim(sub_langs_spec))
+    if len(spec) == 0 || spec == "all" {
+        return true
+    }
+    let target = str.lower(str.trim(sub_lang))
+    let items = str.split(spec, ",")
+    for item in items {
+        let lang = str.trim(item)
+        if lang == target || str.starts_with(target, lang + "-") {
+            return true
+        }
+    }
+    return false
+}
+
+fn unescape_lyrics_text(raw: str) -> str {
+    var s = str.replace(raw, "&amp;", "&")
+    s = str.replace(s, "&lt;", "<")
+    s = str.replace(s, "&gt;", ">")
+    s = str.replace(s, "&quot;", "\"")
+    s = str.replace(s, "&#39;", "'")
+    s = str.replace(s, "&apos;", "'")
+    s = str.replace(s, "\n", " ")
+    return str.trim(s)
+}
+
+fn format_lrc_timestamp(seconds: f32) -> str {
+    var total = seconds
+    if total < 0.0 {
+        total = 0.0
+    }
+    let mins = int(total / 60.0)
+    let rem = total - float(mins * 60)
+    let secs = int(rem)
+    let centis = int((rem - float(secs)) * 100.0)
+    var m_s = str(mins)
+    if mins < 10 {
+        m_s = "0" + m_s
+    }
+    var s_s = str(secs)
+    if secs < 10 {
+        s_s = "0" + s_s
+    }
+    var c_s = str(centis)
+    if centis < 10 {
+        c_s = "0" + c_s
+    }
+    return "[" + m_s + ":" + s_s + "." + c_s + "]"
+}
+
+fn parse_vtt_time_to_seconds(ts: str) -> f32 {
+    let clean = str.replace(str.trim(ts), ",", ".")
+    let dot_parts = str.split(clean, ".")
+    let hms = str.split(dot_parts[0], ":")
+    var secs: f32 = 0.0
+    if len(hms) == 3 && regex.is_match("^[0-9]+$", hms[0]) && regex.is_match("^[0-9]+$", hms[1]) && regex.is_match("^[0-9]+$", hms[2]) {
+        secs = float(int(hms[0]) * 3600 + int(hms[1]) * 60 + int(hms[2]))
+    } else if len(hms) == 2 && regex.is_match("^[0-9]+$", hms[0]) && regex.is_match("^[0-9]+$", hms[1]) {
+        secs = float(int(hms[0]) * 60 + int(hms[1]))
+    }
+    if len(dot_parts) >= 2 && regex.is_match("^[0-9]+$", dot_parts[1]) {
+        let ms = str.slice(dot_parts[1] + "000", 0, 3)
+        secs = secs + float(int(ms)) / 1000.0
+    }
+    return secs
+}
+
+fn format_lyrics_lrc(raw: str) -> str {
+    var out: list[str] = []
+    if str.contains(raw, "<text ") {
+        let parts = str.split(raw, "<text ")
+        for i in 1..len(parts) {
+            let p = parts[i]
+            let st_cap = regex.captures("start=\"([0-9]+(?:\\.[0-9]+)?)\"", p).unwrap_or([])
+            let txt_cap = regex.captures(">([^<]*)</text>", p).unwrap_or([])
+            if len(st_cap) >= 2 && len(txt_cap) >= 2 {
+                let text = unescape_lyrics_text(txt_cap[1])
+                if len(text) > 0 {
+                    out.push(format_lrc_timestamp(float(st_cap[1])) + " " + text)
+                }
+            }
+        }
+        return str.join(out, "\n")
+    }
+
+    let lines = str.split(raw, "\n")
+    var cur_ts = ""
+    for raw_line in lines {
+        let line = str.trim(raw_line)
+        if len(line) == 0 {
+            cur_ts = ""
+            continue
+        }
+        if str.starts_with(line, "WEBVTT") {
+            continue
+        }
+        if str.contains(line, "-->") {
+            let start_s = str.split(line, "-->")[0]
+            cur_ts = format_lrc_timestamp(parse_vtt_time_to_seconds(start_s))
+            continue
+        }
+        if len(cur_ts) > 0 {
+            let text = unescape_lyrics_text(line)
+            if len(text) > 0 {
+                out.push(cur_ts + " " + text)
+            }
+        }
+    }
+    return str.join(out, "\n")
+}
+
+fn format_lyrics_plain(raw: str) -> str {
+    let lrc = format_lyrics_lrc(raw)
+    if len(lrc) == 0 {
+        return unescape_lyrics_text(raw)
+    }
+    var out: list[str] = []
+    for line in str.split(lrc, "\n") {
+        let cap = regex.captures("^\\[[0-9]{2,}:[0-9]{2}\\.[0-9]{2}\\]\\s*(.+)$", line).unwrap_or([])
+        if len(cap) >= 2 {
+            out.push(cap[1])
+        }
+    }
+    return str.join(out, "\n")
+}
+
 fn replace_ext(filepath: str, new_ext: str) -> str {
-    let parts = str.split(filepath, ".")
-    if len(parts) <= 1 {
-        return filepath + "." + new_ext
+    let dir_parts = str.split(filepath, "/")
+    let last_idx = len(dir_parts) - 1
+    let base = dir_parts[last_idx]
+    let dot_parts = str.split(base, ".")
+    var new_base = base + "." + new_ext
+    if len(dot_parts) > 1 {
+        var prefix: list[str] = []
+        for i in 0..(len(dot_parts) - 1) {
+            prefix.push(dot_parts[i])
+        }
+        new_base = str.join(prefix, ".") + "." + new_ext
     }
-    var prefix: list[str] = []
-    for i in 0..(len(parts) - 1) {
-        prefix.push(parts[i])
+    if len(dir_parts) <= 1 {
+        return new_base
     }
-    return str.join(prefix, ".") + "." + new_ext
+    var dirs: list[str] = []
+    for i in 0..last_idx {
+        dirs.push(dir_parts[i])
+    }
+    return str.join(dirs, "/") + "/" + new_base
 }

@@ -17,6 +17,7 @@ schema YtVideoDetails {
     videoId: str
     title: str
     lengthSeconds: Option[str]
+    keywords: Option[list[str]]
     channelId: Option[str]
     shortDescription: Option[str]
     viewCount: Option[str]
@@ -67,6 +68,7 @@ schema YtCaptions {
 schema YtMicroformatRenderer {
     uploadDate: Option[str]
     publishDate: Option[str]
+    category: Option[str]
 }
 
 schema YtMicroformat {
@@ -84,7 +86,25 @@ fn is_youtube_url(url: str) -> bool {
     let low = str.lower(url)
     return str.contains(low, "youtube.com/") ||
            str.contains(low, "youtu.be/") ||
-           str.starts_with(low, "ytsearch")
+           str.starts_with(low, "ytsearch") ||
+           str.starts_with(low, "ytmsearch")
+}
+
+fn is_youtube_music_url(url: str) -> bool {
+    let low = str.lower(url)
+    return str.contains(low, "music.youtube.com/") ||
+           str.starts_with(low, "ytmsearch")
+}
+
+fn parse_ytsearch_limit(url: str, default_limit: i64) -> i64 {
+    let cap = regex.captures("^[Yy][Tt][Mm]?[Ss][Ee][Aa][Rr][Cc][Hh]([0-9]+):", url).unwrap_or([])
+    if len(cap) >= 2 {
+        let n = int(cap[1])
+        if n > 0 {
+            return n
+        }
+    }
+    return default_limit
 }
 
 fn extract_youtube_id(url: str) -> str {
@@ -96,7 +116,7 @@ fn extract_youtube_id(url: str) -> str {
 }
 
 fn parse_ytsearch_query(url: str) -> str {
-    let cap = regex.captures("^[Yy][Tt][Ss][Ee][Aa][Rr][Cc][Hh][0-9]*:(.+)$", url).unwrap_or([])
+    let cap = regex.captures("^[Yy][Tt][Mm]?[Ss][Ee][Aa][Rr][Cc][Hh][0-9]*:(.+)$", url).unwrap_or([])
     if len(cap) >= 2 {
         return str.trim(cap[1])
     }
@@ -111,12 +131,713 @@ fn encode_search_query(q: str) -> str {
     return out
 }
 
+fn parse_timestamp_seconds(ts: str) -> f32 {
+    let parts = str.split(str.trim(ts), ":")
+    if len(parts) == 2 {
+        return float(int(parts[0]) * 60 + int(parts[1]))
+    }
+    if len(parts) == 3 {
+        return float(int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2]))
+    }
+    return 0.0
+}
+
+fn parse_chapters_from_description(description: str, total_duration: f32) -> list[Chapter] {
+    var raw_starts: list[f32] = []
+    var raw_titles: list[str] = []
+    let lines = str.split(description, "\n")
+    for raw_line in lines {
+        let line = str.trim(raw_line)
+        let cap = regex.captures("^([0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?)\\s+[-–—]?\\s*(.+)$", line).unwrap_or([])
+        if len(cap) >= 3 {
+            let t = parse_timestamp_seconds(cap[1])
+            let title = str.trim(cap[2])
+            if len(title) > 0 {
+                raw_starts.push(t)
+                raw_titles.push(title)
+            }
+        }
+    }
+    var chapters: list[Chapter] = []
+    let n = len(raw_starts)
+    if n < 2 {
+        return chapters
+    }
+    for i in 0..n {
+        var end_t = total_duration
+        if i + 1 < n {
+            end_t = raw_starts[i + 1]
+        } else if end_t < raw_starts[i] {
+            end_t = raw_starts[i]
+        }
+        chapters.push(Chapter {
+            title: raw_titles[i],
+            start_time: raw_starts[i],
+            end_time: end_t
+        })
+    }
+    return chapters
+}
+
+fn parse_duration_text(text: str) -> f32 {
+    let clean = str.replace(str.trim(text), ".", ":")
+    if !str.contains(clean, ":") {
+        return 0.0
+    }
+    return parse_timestamp_seconds(clean)
+}
+
+fn parse_youtube_search_results(body: str, limit: i64) -> list[TrackSummary] {
+    var results: list[TrackSummary] = []
+    var seen: map[str, bool] = {}
+    var max_n = limit
+    if max_n <= 0 {
+        max_n = 10
+    }
+    let blocks = str.split(body, "\"videoRenderer\":")
+    for i in 1..len(blocks) {
+        if len(results) >= max_n {
+            break
+        }
+        let blk = blocks[i]
+        let id_cap = regex.captures("\"videoId\"\\s*:\\s*\"([A-Za-z0-9_-]{11})\"", blk).unwrap_or([])
+        if len(id_cap) < 2 {
+            continue
+        }
+        let vid = id_cap[1]
+        if seen.has(vid) {
+            continue
+        }
+        seen[vid] = true
+
+        var title = vid
+        let tcap = regex.captures("\"title\"\\s*:\\s*\\{\"runs\"\\s*:\\s*\\[\\{\"text\"\\s*:\\s*\"([^\"]+)\"", blk).unwrap_or([])
+        if len(tcap) >= 2 {
+            title = str.replace(tcap[1], "\\u0026", "&")
+        }
+
+        var artist = ""
+        let acap = regex.captures("\"(?:ownerText|longBylineText|shortBylineText)\"\\s*:\\s*\\{\"runs\"\\s*:\\s*\\[\\{\"text\"\\s*:\\s*\"([^\"]+)\"", blk).unwrap_or([])
+        if len(acap) >= 2 {
+            artist = str.replace(acap[1], "\\u0026", "&")
+        }
+
+        var duration: f32 = 0.0
+        let lt_pos = str.split(blk, "\"lengthText\":")
+        if len(lt_pos) >= 2 {
+            let lt_slice = str.split(lt_pos[1], "\"navigationEndpoint\"")[0]
+            let dcap = regex.captures("\"simpleText\"\\s*:\\s*\"([0-9]+[:.][0-9:.]+)\"", lt_slice).unwrap_or([])
+            if len(dcap) >= 2 {
+                duration = parse_duration_text(dcap[1])
+            }
+        }
+        let is_live = str.contains(blk, "BADGE_STYLE_TYPE_LIVE_NOW") || str.contains(blk, "\"LIVE\"")
+
+        let thumb = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg"
+        results.push(TrackSummary {
+            id: vid,
+            title: title,
+            artist: artist,
+            album: "",
+            duration: duration,
+            thumbnail: thumb,
+            url: "https://music.youtube.com/watch?v=" + vid,
+            extractor: "youtube",
+            is_live: is_live
+        })
+    }
+    return results
+}
+
+fn upgrade_ytmusic_thumb(url: str) -> str {
+    var s = str.replace(url, "=w60-h60-", "=w544-h544-")
+    s = str.replace(s, "=w120-h120-", "=w544-h544-")
+    return s
+}
+
+fn json_escape_str(s: str) -> str {
+    var out = str.replace(s, "\\", "\\\\")
+    out = str.replace(out, "\"", "\\\"")
+    out = str.replace(out, "\n", "\\n")
+    out = str.replace(out, "\r", "\\r")
+    out = str.replace(out, "\t", "\\t")
+    return out
+}
+
+fn parse_ytmusic_search_json(body: str, limit: i64) -> list[TrackSummary] {
+    var results: list[TrackSummary] = []
+    var seen: map[str, bool] = {}
+    var max_n = limit
+    if max_n <= 0 {
+        max_n = 15
+    }
+    let blocks = str.split(body, "\"musicResponsiveListItemRenderer\":")
+    for i in 1..len(blocks) {
+        if len(results) >= max_n {
+            break
+        }
+        let blk = blocks[i]
+        let id_cap = regex.captures("\"videoId\"\\s*:\\s*\"([A-Za-z0-9_-]{11})\"", blk).unwrap_or([])
+        if len(id_cap) < 2 {
+            continue
+        }
+        let vid = id_cap[1]
+        if seen.has(vid) {
+            continue
+        }
+        seen[vid] = true
+
+        // Collect clean non-separator text runs inside flexColumns (skip menu actions)
+        let flex_split = str.split(blk, "\"menu\":")
+        let head = flex_split[0]
+        let raw_runs = regex.find_all("\"text\"\\s*:\\s*\"([^\"]+)\"", head)
+        var clean_runs: list[str] = []
+        for rr in raw_runs {
+            let cap = regex.captures("\"text\"\\s*:\\s*\"([^\"]+)\"", rr).unwrap_or([])
+            if len(cap) >= 2 {
+                let txt = str.trim(str.replace(cap[1], "\\u0026", "&"))
+                if len(txt) > 0 && txt != "•" && txt != "·" && txt != "&" {
+                    clean_runs.push(txt)
+                }
+            }
+        }
+
+        var title = vid
+        var artist = ""
+        var album = ""
+        var duration: f32 = 0.0
+        if len(clean_runs) >= 1 {
+            title = clean_runs[0]
+        }
+        if len(clean_runs) >= 2 {
+            artist = clean_runs[1]
+        }
+        for idx in 2..len(clean_runs) {
+            let val = clean_runs[idx]
+            let is_dur = regex.is_match("^[0-9]+:[0-9]{2}(?::[0-9]{2})?$", val)
+            if is_dur && duration == 0.0 {
+                duration = parse_duration_text(val)
+            } else if len(album) == 0 && !str.contains(str.lower(val), "plays") && !str.contains(str.lower(val), "views") && !is_dur {
+                album = val
+            }
+        }
+
+        var thumb = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg"
+        let thumbs = regex.find_all("https://(?:yt3|lh3)\\.googleusercontent\\.com/[^\"'\\s]+", head)
+        if len(thumbs) > 0 {
+            thumb = upgrade_ytmusic_thumb(thumbs[len(thumbs) - 1])
+        }
+
+        results.push(TrackSummary {
+            id: vid,
+            title: title,
+            artist: artist,
+            album: album,
+            duration: duration,
+            thumbnail: thumb,
+            url: "https://music.youtube.com/watch?v=" + vid,
+            extractor: "youtube_music",
+            is_live: false
+        })
+    }
+    return results
+}
+
+fn search_ytmusic_songs(query: str, limit: i64, opts: Options, cookies: list[CookieEntry]) -> list[TrackSummary] {
+    let q = str.trim(query)
+    if len(q) == 0 {
+        return []
+    }
+    let payload = "{\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"1.20250101.01.00\",\"hl\":\"en\",\"gl\":\"US\"}},\"query\":\"" + json_escape_str(q) + "\",\"params\":\"EgWKAQIIAWoKEAoQAxAEEAkQBQ==\"}"
+    var hdrs: map[str, str] = {}
+    hdrs["Origin"] = "https://music.youtube.com"
+    hdrs["Referer"] = "https://music.youtube.com/"
+    let resp = http_post_json("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", payload, opts, hdrs, cookies)
+    if !resp.ok {
+        return []
+    }
+    return parse_ytmusic_search_json(resp.body, limit)
+}
+
+fn parse_ytmusic_browse_json(body: str, limit: i64, kind: str) -> list[TrackSummary] {
+    var results: list[TrackSummary] = []
+    var seen: map[str, bool] = {}
+    var max_n = limit
+    if max_n <= 0 {
+        max_n = 15
+    }
+    let blocks = str.split(body, "\"musicResponsiveListItemRenderer\":")
+    for i in 1..len(blocks) {
+        if len(results) >= max_n {
+            break
+        }
+        let blk = blocks[i]
+        let head = str.split(blk, "\"menu\":")[0]
+        let raw_runs = regex.find_all("\"text\"\\s*:\\s*\"([^\"]+)\"", head)
+        var clean_runs: list[str] = []
+        for rr in raw_runs {
+            let cap = regex.captures("\"text\"\\s*:\\s*\"([^\"]+)\"", rr).unwrap_or([])
+            if len(cap) >= 2 {
+                let txt = str.trim(str.replace(cap[1], "\\u0026", "&"))
+                if len(txt) > 0 && txt != "•" && txt != "·" && txt != "&" {
+                    clean_runs.push(txt)
+                }
+            }
+        }
+        if len(clean_runs) == 0 {
+            continue
+        }
+
+        var bid = ""
+        let bcap = regex.captures("\"browseId\"\\s*:\\s*\"([^\"]+)\"", blk).unwrap_or([])
+        if len(bcap) >= 2 {
+            bid = bcap[1]
+        }
+        let dedup_key = bid + ":" + clean_runs[0]
+        if seen.has(dedup_key) {
+            continue
+        }
+        seen[dedup_key] = true
+
+        var title = clean_runs[0]
+        var artist = ""
+        var album = ""
+        if kind == "album" {
+            album = title
+            if len(clean_runs) >= 3 {
+                artist = clean_runs[2]
+            } else if len(clean_runs) >= 2 {
+                artist = clean_runs[1]
+            }
+        } else {
+            artist = title
+        }
+
+        var thumb = ""
+        let thumbs = regex.find_all("https://(?:yt3|lh3)\\.googleusercontent\\.com/[^\"'\\s]+", head)
+        if len(thumbs) > 0 {
+            thumb = upgrade_ytmusic_thumb(thumbs[len(thumbs) - 1])
+        }
+
+        var url = "https://music.youtube.com/"
+        if len(bid) > 0 {
+            if kind == "artist" || str.starts_with(bid, "UC") {
+                url = "https://music.youtube.com/channel/" + bid
+            } else {
+                url = "https://music.youtube.com/browse/" + bid
+            }
+        }
+
+        results.push(TrackSummary {
+            id: bid,
+            title: title,
+            artist: artist,
+            album: album,
+            duration: 0.0,
+            thumbnail: thumb,
+            url: url,
+            extractor: "youtube_music",
+            is_live: false
+        })
+    }
+    return results
+}
+
+fn parse_ytmusic_browse_tracks_json(body: str, limit: i64, is_album: bool) -> list[TrackSummary] {
+    var results: list[TrackSummary] = []
+    var seen: map[str, bool] = {}
+    var max_n = limit
+    if max_n <= 0 {
+        max_n = 50
+    }
+
+    var album_title = ""
+    var header_artist = ""
+    var header_thumb = ""
+    let hdr_split = str.split(body, "\"musicResponsiveHeaderRenderer\":")
+    if len(hdr_split) >= 2 {
+        let hdr = str.split(hdr_split[1], "\"musicShelfRenderer\":")[0]
+        let tcap = regex.captures("\"title\"\\s*:\\s*\\{\"runs\"\\s*:\\s*\\[\\{\"text\"\\s*:\\s*\"([^\"]+)\"", hdr).unwrap_or([])
+        if len(tcap) >= 2 {
+            if is_album {
+                album_title = str.replace(tcap[1], "\\u0026", "&")
+            } else {
+                header_artist = str.replace(tcap[1], "\\u0026", "&")
+            }
+        }
+        let thumbs = regex.find_all("https://(?:yt3|lh3)\\.googleusercontent\\.com/[^\"'\\s]+", hdr)
+        if len(thumbs) > 0 {
+            header_thumb = upgrade_ytmusic_thumb(thumbs[len(thumbs) - 1])
+        }
+    }
+
+    let blocks = str.split(body, "\"musicResponsiveListItemRenderer\":")
+    for i in 1..len(blocks) {
+        if len(results) >= max_n {
+            break
+        }
+        let blk = blocks[i]
+        let id_cap = regex.captures("\"videoId\"\\s*:\\s*\"([A-Za-z0-9_-]{11})\"", blk).unwrap_or([])
+        if len(id_cap) < 2 {
+            continue
+        }
+        let vid = id_cap[1]
+        if seen.has(vid) {
+            continue
+        }
+        seen[vid] = true
+
+        let head = str.split(blk, "\"menu\":")[0]
+        let raw_runs = regex.find_all("\"text\"\\s*:\\s*\"([^\"]+)\"", head)
+        var clean_runs: list[str] = []
+        for rr in raw_runs {
+            let cap = regex.captures("\"text\"\\s*:\\s*\"([^\"]+)\"", rr).unwrap_or([])
+            if len(cap) >= 2 {
+                let txt = str.trim(str.replace(cap[1], "\\u0026", "&"))
+                if len(txt) > 0 && txt != "•" && txt != "·" && txt != "&" && txt != "," {
+                    clean_runs.push(txt)
+                }
+            }
+        }
+
+        var title = vid
+        var artist = header_artist
+        var album = album_title
+        var duration: f32 = 0.0
+        if len(clean_runs) >= 1 {
+            title = clean_runs[0]
+        }
+        for idx in 1..len(clean_runs) {
+            let val = clean_runs[idx]
+            let is_dur = regex.is_match("^[0-9]+:[0-9]{2}(?::[0-9]{2})?$", val)
+            if is_dur && duration == 0.0 {
+                duration = parse_duration_text(val)
+            } else if len(artist) == 0 && !str.contains(str.lower(val), "plays") && !str.contains(str.lower(val), "views") && !is_dur {
+                artist = val
+            }
+        }
+
+        var thumb = header_thumb
+        let thumbs = regex.find_all("https://(?:yt3|lh3)\\.googleusercontent\\.com/[^\"'\\s]+", head)
+        if len(thumbs) > 0 {
+            thumb = upgrade_ytmusic_thumb(thumbs[len(thumbs) - 1])
+        } else if len(thumb) == 0 {
+            thumb = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg"
+        }
+
+        results.push(TrackSummary {
+            id: vid,
+            title: title,
+            artist: artist,
+            album: album,
+            duration: duration,
+            thumbnail: thumb,
+            url: "https://music.youtube.com/watch?v=" + vid,
+            extractor: "youtube_music",
+            is_live: false
+        })
+    }
+    return results
+}
+
+fn browse_ytmusic_tracks(browse_id: str, limit: i64, is_album: bool, opts: Options, cookies: list[CookieEntry]) -> list[TrackSummary] {
+    let bid = str.trim(browse_id)
+    if len(bid) == 0 || !regex.is_match("^[A-Za-z0-9_-]+$", bid) {
+        return []
+    }
+    let payload = "{\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"1.20250101.01.00\",\"hl\":\"en\",\"gl\":\"US\"}},\"browseId\":\"" + json_escape_str(bid) + "\"}"
+    var hdrs: map[str, str] = {}
+    hdrs["Origin"] = "https://music.youtube.com"
+    hdrs["Referer"] = "https://music.youtube.com/"
+    let resp = http_post_json("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false", payload, opts, hdrs, cookies)
+    if !resp.ok {
+        return []
+    }
+    return parse_ytmusic_browse_tracks_json(resp.body, limit, is_album)
+}
+
+fn search_ytmusic_browse(query: str, limit: i64, kind: str, opts: Options, cookies: list[CookieEntry]) -> list[TrackSummary] {
+    let q = str.trim(query)
+    if len(q) == 0 {
+        return []
+    }
+    var params = "EgWKAQIYAWoKEAoQAxAEEAkQBQ=="
+    if kind == "artist" {
+        params = "EgWKAQIgAWoKEAoQAxAEEAkQBQ=="
+    }
+    let payload = "{\"context\":{\"client\":{\"clientName\":\"WEB_REMIX\",\"clientVersion\":\"1.20250101.01.00\",\"hl\":\"en\",\"gl\":\"US\"}},\"query\":\"" + json_escape_str(q) + "\",\"params\":\"" + params + "\"}"
+    var hdrs: map[str, str] = {}
+    hdrs["Origin"] = "https://music.youtube.com"
+    hdrs["Referer"] = "https://music.youtube.com/"
+    let resp = http_post_json("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", payload, opts, hdrs, cookies)
+    if !resp.ok {
+        return []
+    }
+    return parse_ytmusic_browse_json(resp.body, limit, kind)
+}
+
+fn search_youtube_tracks_filtered(query: str, limit: i64, search_type: str, opts: Options, cookies: list[CookieEntry]) -> list[TrackSummary] {
+    if len(str.trim(query)) == 0 {
+        return []
+    }
+    let st = str.lower(str.trim(search_type))
+    if st == "album" || st == "albums" {
+        return search_ytmusic_browse(query, limit, "album", opts, cookies)
+    }
+    if st == "artist" || st == "artists" {
+        return search_ytmusic_browse(query, limit, "artist", opts, cookies)
+    }
+    if st == "song" || st == "songs" || st == "ytmusic" || st == "music" {
+        let songs = search_ytmusic_songs(query, limit, opts, cookies)
+        if len(songs) > 0 {
+            return songs
+        }
+    }
+    var search_url = "https://www.youtube.com/results?search_query=" + encode_search_query(query)
+    if st == "music" || st == "song" || st == "songs" {
+        search_url = search_url + "&sp=EgIQAQ%3D%3D"
+    }
+    var hdrs: map[str, str] = {}
+    hdrs["Accept-Language"] = "en-US,en;q=0.9"
+    let resp = http_get_text(search_url, opts, hdrs, cookies)
+    if !resp.ok {
+        return []
+    }
+    let all = parse_youtube_search_results(resp.body, limit * 2)
+    var out: list[TrackSummary] = []
+    for item in all {
+        if len(out) >= limit && limit > 0 {
+            break
+        }
+        if st == "live" && !item.is_live {
+            continue
+        }
+        if (st == "music" || st == "song" || st == "songs") && item.is_live {
+            continue
+        }
+        out.push(item)
+    }
+    return out
+}
+
+fn search_youtube_tracks(query: str, limit: i64, opts: Options, cookies: list[CookieEntry]) -> list[TrackSummary] {
+    return search_youtube_tracks_filtered(query, limit, "all", opts, cookies)
+}
+
+fn parse_youtube_related_tracks(body: str, limit: i64) -> list[TrackSummary] {
+    var results: list[TrackSummary] = []
+    var seen: map[str, bool] = {}
+    var max_n = limit
+    if max_n <= 0 {
+        max_n = 15
+    }
+    let blocks = str.split(body, "\"lockupViewModel\":")
+    for i in 1..len(blocks) {
+        if len(results) >= max_n {
+            break
+        }
+        let blk = blocks[i]
+        let id_cap = regex.captures("\"videoId\"\\s*:\\s*\"([A-Za-z0-9_-]{11})\"", blk).unwrap_or([])
+        if len(id_cap) < 2 {
+            continue
+        }
+        let vid = id_cap[1]
+        if seen.has(vid) {
+            continue
+        }
+        seen[vid] = true
+
+        var title = vid
+        let tcap = regex.captures("\"title\"\\s*:\\s*\\{\"content\"\\s*:\\s*\"([^\"]+)\"", blk).unwrap_or([])
+        if len(tcap) >= 2 {
+            title = str.replace(tcap[1], "\\u0026", "&")
+        }
+
+        var artist = ""
+        let acap = regex.captures("\"text\"\\s*:\\s*\\{\"content\"\\s*:\\s*\"([^\"]+)\"", blk).unwrap_or([])
+        if len(acap) >= 2 {
+            artist = str.replace(acap[1], "\\u0026", "&")
+        }
+
+        var duration: f32 = 0.0
+        let dcap = regex.captures("\"text\"\\s*:\\s*\"([0-9]+:[0-9:]+)\"", blk).unwrap_or([])
+        if len(dcap) >= 2 {
+            duration = parse_duration_text(dcap[1])
+        }
+        let is_live = str.contains(blk, "watching") || str.contains(blk, "BADGE_STYLE_TYPE_LIVE_NOW")
+
+        results.push(TrackSummary {
+            id: vid,
+            title: title,
+            artist: artist,
+            album: "",
+            duration: duration,
+            thumbnail: "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg",
+            url: "https://music.youtube.com/watch?v=" + vid,
+            extractor: "youtube",
+            is_live: is_live
+        })
+    }
+    return results
+}
+
+fn extract_youtube_related(url_or_id: str, limit: i64, opts: Options, cookies: list[CookieEntry]) -> list[TrackSummary] {
+    var vid = extract_youtube_id(url_or_id)
+    if len(vid) == 0 && len(url_or_id) == 11 {
+        vid = url_or_id
+    }
+    if len(vid) == 0 {
+        return []
+    }
+    let watch_url = "https://www.youtube.com/watch?v=" + vid
+    var hdrs: map[str, str] = {}
+    hdrs["Accept-Language"] = "en-US,en;q=0.9"
+    let resp = http_get_text(watch_url, opts, hdrs, cookies)
+    if !resp.ok {
+        return []
+    }
+    return parse_youtube_related_tracks(resp.body, limit)
+}
+
+fn parse_youtube_playlist_tracks(body: str, limit: i64) -> list[TrackSummary] {
+    var results: list[TrackSummary] = []
+    var seen: map[str, bool] = {}
+    var max_n = limit
+    if max_n <= 0 {
+        max_n = 50
+    }
+    let blocks = str.split(body, "\"playlistVideoRenderer\":")
+    for i in 1..len(blocks) {
+        if len(results) >= max_n {
+            break
+        }
+        let blk = blocks[i]
+        let id_cap = regex.captures("\"videoId\"\\s*:\\s*\"([A-Za-z0-9_-]{11})\"", blk).unwrap_or([])
+        if len(id_cap) < 2 {
+            continue
+        }
+        let vid = id_cap[1]
+        if seen.has(vid) {
+            continue
+        }
+        seen[vid] = true
+
+        var title = vid
+        let tcap = regex.captures("\"title\"\\s*:\\s*\\{\"runs\"\\s*:\\s*\\[\\{\"text\"\\s*:\\s*\"([^\"]+)\"", blk).unwrap_or([])
+        if len(tcap) >= 2 {
+            title = tcap[1]
+        }
+        var artist = ""
+        let acap = regex.captures("\"shortBylineText\"\\s*:\\s*\\{\"runs\"\\s*:\\s*\\[\\{\"text\"\\s*:\\s*\"([^\"]+)\"", blk).unwrap_or([])
+        if len(acap) >= 2 {
+            artist = acap[1]
+        }
+        var duration: f32 = 0.0
+        let dcap = regex.captures("\"lengthSeconds\"\\s*:\\s*\"([0-9]+)\"", blk).unwrap_or([])
+        if len(dcap) >= 2 {
+            duration = float(int(dcap[1]))
+        }
+        results.push(TrackSummary {
+            id: vid,
+            title: title,
+            artist: artist,
+            album: "",
+            duration: duration,
+            thumbnail: "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg",
+            url: "https://music.youtube.com/watch?v=" + vid,
+            extractor: "youtube",
+            is_live: false
+        })
+    }
+    return results
+}
+
+fn extract_youtube_playlist(url: str, limit: i64, opts: Options, cookies: list[CookieEntry]) -> list[TrackSummary] {
+    let pid = extract_youtube_playlist_id(url)
+    if len(pid) == 0 {
+        return []
+    }
+    let pl_url = "https://www.youtube.com/playlist?list=" + pid
+    let resp = http_get_text(pl_url, opts, {}, cookies)
+    if !resp.ok {
+        return []
+    }
+    return parse_youtube_playlist_tracks(resp.body, limit)
+}
+
+fn strip_topic_suffix(name: str) -> str {
+    let trimmed = str.trim(name)
+    if str.ends_with(trimmed, " - Topic") {
+        return str.trim(str.slice(trimmed, 0, len(trimmed) - 8))
+    }
+    return trimmed
+}
+
+fn populate_music_metadata(info: VideoInfo, source_url: str) -> VideoInfo {
+    var out = info
+    if is_youtube_music_url(source_url) {
+        out.extractor = "youtube_music"
+        out.extractor_key = "YouTubeMusic"
+    }
+    if len(out.track) == 0 {
+        out.track = out.title
+    }
+    if len(out.description) > 0 {
+        // Official YouTube Music auto-generated track description
+        let rel_cap = regex.captures("Released on:\\s*([0-9]{4}-[0-9]{2}-[0-9]{2})", out.description).unwrap_or([])
+        if len(rel_cap) >= 2 && len(out.release_date) == 0 {
+            out.release_date = rel_cap[1]
+            out.upload_date = str.replace(rel_cap[1], "-", "")
+            out.release_year = int(str.slice(out.upload_date, 0, 4))
+        }
+        if str.contains(out.description, "Provided to YouTube by") && len(out.album) == 0 {
+            let lines = str.split(out.description, "\n")
+            var non_empty: list[str] = []
+            for raw_l in lines {
+                let l = str.trim(raw_l)
+                if len(l) > 0 {
+                    non_empty.push(l)
+                }
+            }
+            if len(non_empty) >= 3 {
+                out.album = non_empty[2]
+            }
+        }
+    }
+    if len(out.artist) == 0 {
+        if str.contains(out.title, " - ") {
+            let parts = str.split(out.title, " - ")
+            if len(parts) >= 2 {
+                let candidate = str.trim(parts[0])
+                if len(candidate) > 0 && len(candidate) < 80 {
+                    out.artist = candidate
+                    var rest_parts: list[str] = []
+                    for k in 1..len(parts) {
+                        rest_parts.push(parts[k])
+                    }
+                    out.track = str.trim(str.join(rest_parts, " - "))
+                }
+            }
+        }
+        if len(out.artist) == 0 {
+            out.artist = out.uploader
+        }
+    }
+    out.artist = strip_topic_suffix(out.artist)
+    if len(out.chapters) == 0 && len(out.description) > 0 {
+        out.chapters = parse_chapters_from_description(out.description, out.duration)
+    }
+    return out
+}
+
 fn search_youtube_first_id(query: str, opts: Options, cookies: list[CookieEntry]) -> str {
     if len(query) == 0 {
         return ""
     }
     let search_url = "https://www.youtube.com/results?search_query=" + encode_search_query(query)
-    let resp = http_get_text(search_url, opts, {}, cookies)
+    var hdrs: map[str, str] = {}
+    hdrs["Accept-Language"] = "en-US,en;q=0.9"
+    let resp = http_get_text(search_url, opts, hdrs, cookies)
     if !resp.ok {
         return ""
     }
@@ -211,6 +932,7 @@ fn parse_youtube_player_json(json_str: str, page_url: str) -> VideoInfo {
                 videoId: "",
                 title: "video",
                 lengthSeconds: None,
+                keywords: None,
                 channelId: None,
                 shortDescription: None,
                 viewCount: None,
@@ -221,6 +943,7 @@ fn parse_youtube_player_json(json_str: str, page_url: str) -> VideoInfo {
             info.id = vd.videoId
             info.title = vd.title
             info.duration = float(vd.lengthSeconds.unwrap_or("0"))
+            info.tags = vd.keywords.unwrap_or([])
             info.channel_id = vd.channelId.unwrap_or("")
             info.description = vd.shortDescription.unwrap_or("")
             info.view_count = int(vd.viewCount.unwrap_or("0"))
@@ -297,18 +1020,42 @@ fn parse_youtube_player_json(json_str: str, page_url: str) -> VideoInfo {
         if pr.microformat.is_some() {
             let mf = pr.microformat.unwrap_or(YtMicroformat { playerMicroformatRenderer: None })
             if mf.playerMicroformatRenderer.is_some() {
-                let mfr = mf.playerMicroformatRenderer.unwrap_or(YtMicroformatRenderer { uploadDate: None, publishDate: None })
+                let mfr = mf.playerMicroformatRenderer.unwrap_or(YtMicroformatRenderer { uploadDate: None, publishDate: None, category: None })
                 let raw_date = mfr.uploadDate.unwrap_or(mfr.publishDate.unwrap_or(""))
                 info.upload_date = str.replace(raw_date, "-", "")
+                info.release_date = raw_date
+                if len(info.upload_date) >= 4 {
+                    info.release_year = int(str.slice(info.upload_date, 0, 4))
+                }
+                info.genre = mfr.category.unwrap_or("")
             }
         }
 
-    return info
+    return populate_music_metadata(info, page_url)
+}
+
+fn enrich_from_watch_html(info: VideoInfo, page_html: str, source_url: str) -> VideoInfo {
+    var out = populate_music_metadata(info, source_url)
+    if len(out.genre) == 0 {
+        let gcap = regex.captures("\"category\"\\s*:\\s*\"([^\"]+)\"", page_html).unwrap_or([])
+        if len(gcap) >= 2 {
+            out.genre = gcap[1]
+        }
+    }
+    if len(out.release_date) == 0 {
+        let dcap = regex.captures("\"publishDate\"\\s*:\\s*\"([0-9]{4}-[0-9]{2}-[0-9]{2})\"", page_html).unwrap_or([])
+        if len(dcap) >= 2 {
+            out.release_date = dcap[1]
+            out.upload_date = str.replace(dcap[1], "-", "")
+            out.release_year = int(str.slice(out.upload_date, 0, 4))
+        }
+    }
+    return out
 }
 
 fn extract_youtube(url: str, opts: Options, cookies: list[CookieEntry]) -> VideoInfo {
     var vid = extract_youtube_id(url)
-    if len(vid) == 0 && str.starts_with(str.lower(url), "ytsearch") {
+    if len(vid) == 0 && (str.starts_with(str.lower(url), "ytsearch") || str.starts_with(str.lower(url), "ytmsearch")) {
         let query = parse_ytsearch_query(url)
         vid = search_youtube_first_id(query, opts, cookies)
     }
@@ -338,12 +1085,12 @@ fn extract_youtube(url: str, opts: Options, cookies: list[CookieEntry]) -> Video
     }
 
     var api_url = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
-    if len(api_key) > 0 {
+    if len(api_key) > 0 && regex.is_match("^[A-Za-z0-9_-]+$", api_key) {
         api_url = "https://www.youtube.com/youtubei/v1/player?key=" + api_key + "&prettyPrint=false"
     }
 
     // 1. Try VISIONOS Innertube client with visitorData (no JS player required)
-    let vis_payload = "{\"videoId\":\"" + vid + "\",\"context\":{\"client\":{\"clientName\":\"VISIONOS\",\"clientVersion\":\"1.02\",\"deviceMake\":\"Apple\",\"deviceModel\":\"RealityDevice17,1\",\"osName\":\"visionOS\",\"osVersion\":\"26.5.23O471\",\"visitorData\":\"" + visitor_data + "\",\"hl\":\"en\",\"gl\":\"US\"}}}"
+    let vis_payload = "{\"videoId\":\"" + json_escape_str(vid) + "\",\"context\":{\"client\":{\"clientName\":\"VISIONOS\",\"clientVersion\":\"1.02\",\"deviceMake\":\"Apple\",\"deviceModel\":\"RealityDevice17,1\",\"osName\":\"visionOS\",\"osVersion\":\"26.5.23O471\",\"visitorData\":\"" + json_escape_str(visitor_data) + "\",\"hl\":\"en\",\"gl\":\"US\"}}}"
     var vis_hdrs: map[str, str] = {}
     vis_hdrs["User-Agent"] = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
     vis_hdrs["X-YouTube-Client-Name"] = "101"
@@ -355,7 +1102,7 @@ fn extract_youtube(url: str, opts: Options, cookies: list[CookieEntry]) -> Video
     if vis_resp.ok {
         let info = parse_youtube_player_json(vis_resp.body, page_url)
         if len(info.formats) > 0 {
-            return info
+            return enrich_from_watch_html(info, page_resp.body, url)
         }
     }
 
@@ -368,7 +1115,7 @@ fn extract_youtube(url: str, opts: Options, cookies: list[CookieEntry]) -> Video
     if resp.ok {
         let info = parse_youtube_player_json(resp.body, page_url)
         if len(info.formats) > 0 {
-            return info
+            return enrich_from_watch_html(info, page_resp.body, url)
         }
     }
 
@@ -376,7 +1123,8 @@ fn extract_youtube(url: str, opts: Options, cookies: list[CookieEntry]) -> Video
     if page_resp.ok {
         let cap = regex.captures("ytInitialPlayerResponse\\s*=\\s*(\\{.+?\\});\\s*(?:var|let|const|</script>)", page_resp.body).unwrap_or([])
         if len(cap) >= 2 {
-            return parse_youtube_player_json(cap[1], page_url)
+            let info = parse_youtube_player_json(cap[1], page_url)
+            return enrich_from_watch_html(info, page_resp.body, url)
         }
     }
 

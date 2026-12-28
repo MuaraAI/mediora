@@ -1,0 +1,103 @@
+// v0.6.2 Music Core tests for Mediora (Apache-2.0)
+
+import "../src/lib.mr"
+
+test "v0.6.2 music metadata template fields" {
+    var info = VideoInfo::empty()
+    info.id = "trk01"
+    info.title = "Midnight Drift (Official Audio)"
+    info.track = "Midnight Drift"
+    info.artist = "Nadia"
+    info.album = "Neon Skies"
+    info.album_artist = "Nadia"
+    info.genre = "Synthwave"
+    info.release_year = 2026
+    info.track_number = 3
+    info.disc_number = 1
+
+    var fmt = Format::empty()
+    fmt.ext = "mp3"
+    fmt.acodec = "mp3"
+
+    let out = render_output_template(
+        "%(artist)s/%(album)s/%(track_number)s - %(track|title)s (%(release_year)s).%(ext)s",
+        info,
+        fmt,
+        1,
+        false
+    )
+    assert_eq(out, "Nadia/Neon Skies/03 - Midnight Drift (2026).mp3")
+}
+
+test "v0.6.2 format sorting (-S) for audio" {
+    var info = VideoInfo::empty()
+    info.id = "aud01"
+
+    var f1 = Format::empty()
+    f1.format_id = "140"
+    f1.ext = "m4a"
+    f1.vcodec = "none"
+    f1.acodec = "mp4a.40.2"
+    f1.abr = 128.0
+    f1.tbr = 128.0
+
+    var f2 = Format::empty()
+    f2.format_id = "251"
+    f2.ext = "webm"
+    f2.vcodec = "none"
+    f2.acodec = "opus"
+    f2.abr = 160.0
+    f2.tbr = 160.0
+
+    var f3 = Format::empty()
+    f3.format_id = "250"
+    f3.ext = "webm"
+    f3.vcodec = "none"
+    f3.acodec = "opus"
+    f3.abr = 70.0
+    f3.tbr = 70.0
+
+    info.formats = [f1, f2, f3]
+
+    let best_default = select_formats_sorted(info, "ba", "", "abr")
+    assert(best_default.ok)
+    assert_eq(best_default.formats[0].format_id, "251")
+
+    let prefer_m4a = select_formats_sorted(info, "ba", "", "ext:m4a,abr")
+    assert(prefer_m4a.ok)
+    assert_eq(prefer_m4a.formats[0].format_id, "140")
+
+    let smallest_abr = select_formats_sorted(info, "ba", "", "+abr")
+    assert(smallest_abr.ok)
+    assert_eq(smallest_abr.formats[0].format_id, "250")
+}
+
+test "v0.6.2 music metadata args, thumbnail ext and subtitle matching" {
+    var info = VideoInfo::empty()
+    info.title = "Fallback Title"
+    info.track = "Main Track"
+    info.artist = "Artist Name"
+    info.album = "Album Name"
+    info.genre = "Indie"
+    info.release_year = 2025
+    info.track_number = 7
+    info.disc_number = 2
+
+    let args = build_metadata_args(info)
+    assert_eq(args[1], "title=Main Track")
+    assert_eq(args[3], "artist=Artist Name")
+    assert_eq(args[5], "album=Album Name")
+    assert_eq(args[7], "genre=Indie")
+    assert_eq(args[9], "date=2025")
+    assert_eq(args[11], "track=7")
+    assert_eq(args[13], "disc=2")
+
+    assert_eq(thumbnail_ext_from_url("https://cdn.example.com/art.webp?v=1"), "webp")
+    assert_eq(thumbnail_ext_from_url("https://cdn.example.com/art.png"), "png")
+    assert_eq(thumbnail_ext_from_url("https://cdn.example.com/art.jpg"), "jpg")
+
+    assert(subtitle_matches_langs("en", "en,id"))
+    assert(subtitle_matches_langs("en-US", "en"))
+    assert(subtitle_matches_langs("ja", "all"))
+    assert(!subtitle_matches_langs("fr", "en,id"))
+}

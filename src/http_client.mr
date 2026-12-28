@@ -66,10 +66,69 @@ fn url_host(url: str) -> str {
     if len(parts) >= 2 {
         rest = parts[1]
     }
-    let slash_parts = str.split(rest, "/")
-    let host_port = slash_parts[0]
-    let colon_parts = str.split(host_port, ":")
-    return str.lower(colon_parts[0])
+    let no_path = str.split(rest, "/")[0]
+    let no_query = str.split(no_path, "?")[0]
+    let no_frag = str.split(no_query, "#")[0]
+    var host_port = no_frag
+    if str.contains(host_port, "@") {
+        let at_parts = str.split(host_port, "@")
+        host_port = at_parts[len(at_parts) - 1]
+    }
+    if str.starts_with(host_port, "[") {
+        return str.lower(str.split(host_port, "]")[0] + "]")
+    }
+    return str.lower(str.split(host_port, ":")[0])
+}
+
+fn is_safe_http_url(url: str) -> bool {
+    let trimmed = str.trim(url)
+    if len(trimmed) == 0 || str.contains(trimmed, "\r") || str.contains(trimmed, "\n") || str.contains(trimmed, "\t") {
+        return false
+    }
+    let low = str.lower(trimmed)
+    if !str.starts_with(low, "http://") && !str.starts_with(low, "https://") {
+        return false
+    }
+    let rest = str.split(trimmed, "://")[1]
+    let authority = str.split(str.split(str.split(rest, "/")[0], "?")[0], "#")[0]
+    if str.contains(authority, "@") || len(authority) == 0 {
+        return false
+    }
+    let host = url_host(trimmed)
+    if len(host) == 0 || host == "localhost" || str.ends_with(host, ".localhost") ||
+       host == "0.0.0.0" || host == "[::]" || host == "[::1]" ||
+       str.starts_with(host, "127.") || str.starts_with(host, "10.") ||
+       str.starts_with(host, "192.168.") || str.starts_with(host, "169.254.") ||
+       str.starts_with(host, "[fe80:") || str.starts_with(host, "[fc") || str.starts_with(host, "[fd") {
+        return false
+    }
+    if str.starts_with(host, "172.") {
+        let octs = str.split(host, ".")
+        if len(octs) >= 2 && regex.is_match("^[0-9]+$", octs[1]) {
+            let second = int(octs[1])
+            if second >= 16 && second <= 31 {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+fn is_allowed_media_api_url(url: str) -> bool {
+    let low = str.lower(str.trim(url))
+    if str.starts_with(low, "ytsearch:") || str.starts_with(low, "ytmsearch:") || str.starts_with(low, "scsearch:") {
+        return true
+    }
+    if regex.is_match("^[a-z]+search[0-9]+:", low) {
+        return str.starts_with(low, "ytsearch") || str.starts_with(low, "ytmsearch") || str.starts_with(low, "scsearch")
+    }
+    if !is_safe_http_url(url) {
+        return false
+    }
+    let host = url_host(url)
+    return host == "youtube.com" || str.ends_with(host, ".youtube.com") ||
+           host == "youtu.be" ||
+           host == "soundcloud.com" || str.ends_with(host, ".soundcloud.com")
 }
 
 fn url_path(url: str) -> str {
