@@ -16,7 +16,7 @@ jobs:
       - name: Install Mora CLI
         shell: bash
         run: |
-          curl -fsSL https://raw.githubusercontent.com/MuaraAI/Mora/main/install.sh | sh
+          curl -fsSL --retry 3 --retry-delay 2 https://raw.githubusercontent.com/MuaraAI/Mora/main/install.sh | sh
           echo "$HOME/.mora/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
@@ -31,7 +31,7 @@ jobs:
       - name: Run Mora test suite
         run: mora test tests/
 
-      - name: Build native binary
+      - name: Build binary
         run: |
-          mora build src/main.mr -o mediora --native
+          mora build src/main.mr -o mediora
           ./mediora --version
