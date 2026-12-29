@@ -1,0 +1,25 @@
+// v0.6.3 Sonora Parity & Official Bridge tests (Apache-2.0)
+
+import "../src/bridge.mr"
+
+test "v0.6.3 client exclusion helper" {
+    assert(client_is_excluded("IOS", "IOS,ANDROID"))
+    assert(client_is_excluded("android", "IOS, android"))
+    assert(!client_is_excluded("ANDROID_VR", "IOS,ANDROID"))
+    assert(!client_is_excluded("IOS", ""))
+}
+
+test "v0.6.3 clean track title strips video noise" {
+    assert_eq(clean_track_title_for_lyrics("Let It Happen (Official Music Video)"), "Let It Happen")
+    assert_eq(clean_track_title_for_lyrics("STAY [Official Video] (4K)"), "STAY")
+    assert_eq(clean_track_title_for_lyrics("Song Name [Lyrics]"), "Song Name")
+    assert_eq(clean_track_title_for_lyrics("(Official Audio)"), "(Official Audio)")
+}
+
+test "v0.6.3 official bridge version and invalid url guard" {
+    let ver = mediora_bridge_version_json()
+    assert(str.contains(ver, "mediora-music-bridge"))
+    assert(str.contains(ver, "0.6.3"))
+    let bad = mediora_bridge_extract_audio_json("http://127.0.0.1:8080/secret", "high", "")
+    assert(str.contains(bad, "\"ok\":false"))
+}

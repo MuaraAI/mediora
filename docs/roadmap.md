@@ -20,4 +20,5 @@
 | **`v0.5.0`** | **GA Release** | Production `mediora` CLI + Library, initial benchmarks, complete docs | Done |
 | **`v0.6.0`** | **5-Platform Social + Photos** | YouTube `VISIONOS` + `&range=`, TikTok SHA-256 PoW, IG/Threads/X captions & carousels | Done |
 | **`v0.6.1`** | **Library Entry & Search** | `mora.toml` library entry, `ytsearch:` / `scsearch:`, `examples/audio_stream.mr` | Done |
-| **`v0.6.2`** | **Music Ecosystem & API Server** | Music metadata/tags/LRC lyrics, YouTube Music `WEB_REMIX` (songs/albums/artists/related), `mediora serve`, security hardening | **Done** |
+| **`v0.6.2`** | **Music Ecosystem & API Server** | Music metadata/tags/LRC lyrics, YouTube Music `WEB_REMIX` (songs/albums/artists/related), `mediora serve`, security hardening | Done |
+| **`v0.6.3`** | **100% Playback, Radio, LRCLIB & Bridge** | 5-tier `IOS`/`ANDROID` playback chain, `expires_at`, quality profiles, suggest/trending/radio/playlist search, artist profile, synced LRCLIB lyrics, `src/bridge.mr` (`322 KB` `.so`) | **Done** |

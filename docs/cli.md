@@ -1,6 +1,6 @@
 [English](cli.md) | [Bahasa Indonesia](cli_ID.md)
 
-# Mediora CLI Reference (`v0.6.2`)
+# Mediora CLI Reference (`v0.6.3`)
 
 ```bash
 mediora [OPTIONS] URL [URL...]
@@ -12,7 +12,7 @@ mediora serve [--host 127.0.0.1] [--port 8080]
 | Flag | Description |
 | :--- | :--- |
 | `-h`, `--help` | Print help text and exit |
-| `--version` | Print Mediora version (`0.6.2`) and exit |
+| `--version` | Print Mediora version (`0.6.3`) and exit |
 | `-i`, `--ignore-errors` | Continue on download or post-processing errors |
 | `-a`, `--batch-file FILE` | Read URLs from a text file (one URL per line, `#` comments ignored) |
 
@@ -119,12 +119,16 @@ mediora serve --host 127.0.0.1 --port 8080
 | Endpoint | Description |
 | :--- | :--- |
 | `GET /health` | Health check and server version |
-| `GET /api/search?q=...&type=song\|album\|artist\|live\|all&limit=10` | Search YouTube Music songs, albums, artists, or videos |
+| `GET /api/suggest?q=...&limit=10` | Real-time YouTube Music search autocomplete |
+| `GET /api/trending?gl=ID&limit=20` | Regional trending songs from YouTube Music Explore |
+| `GET /api/search?q=...&type=song\|album\|artist\|playlist\|live\|all&limit=10` | Search YouTube Music songs, albums, artists, playlists, or videos |
 | `GET /api/album?id=MPREb_...&limit=50` | Fetch tracks in a YouTube Music album |
 | `GET /api/artist?id=UC...&limit=20` | Fetch an artist's top songs |
+| `GET /api/artist/profile?id=UC...&limit=20` | Fetch full artist profile (`top_songs`, `albums`, artwork) |
 | `GET /api/playlist?url=...&limit=25` | Fetch tracks in a playlist |
+| `GET /api/radio?url=...&limit=25` | Fetch smart infinite radio queue (`RDAMVM`) |
 | `GET /api/related?url=...&limit=15` | Fetch Up Next / autoplay recommendations |
 | `GET /api/info?url=...` | Return full `VideoInfo` metadata, chapters, tags, and formats |
-| `GET /api/stream?url=...&format=ba&sort=abr` | Resolve direct audio stream URL as JSON |
-| `GET /api/play?url=...&format=ba&sort=abr` | `302` redirect to the audio stream for direct player playback |
-| `GET /api/lyrics?url=...&lang=en&format=lrc\|plain\|raw` | Fetch subtitles/lyrics formatted as LRC, plain text, or raw |
+| `GET /api/stream?url=...&quality=low\|medium\|high&exclude=IOS` | Resolve direct audio stream URL + `expires_at` as JSON |
+| `GET /api/play?url=...&quality=low\|medium\|high&exclude=IOS` | `302` redirect to the audio stream for direct player playback |
+| `GET /api/lyrics?url=...&artist=...&title=...&duration=...&format=lrc\|plain\|raw` | Fetch synced LRC (LRCLIB), official YT Music (`MPLYt_`), or caption lyrics |

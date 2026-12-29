@@ -1,0 +1,161 @@
+// Official Mediora Music Bridge (Apache-2.0)
+// Lightweight, spawn-free JSON API surface designed for C-ABI / JNI / Desktop v2 consumers (e.g., Sonora).
+// Deliberately imports only core music extraction modules so shared-lib builds stay minimal and native-clean.
+
+import "./types.mr"
+import "./formats.mr"
+import "./http_client.mr"
+import "./extractors/youtube.mr"
+
+schema BridgeVersion {
+    ok: bool
+    bridge: str
+    mediora_version: str
+}
+
+schema BridgeTracks {
+    ok: bool
+    count: i64
+    items: list[TrackSummary]
+}
+
+schema BridgeSuggestions {
+    ok: bool
+    count: i64
+    suggestions: list[str]
+}
+
+schema BridgeArtistProfile {
+    ok: bool
+    profile: ArtistProfile
+}
+
+schema BridgeLyrics {
+    ok: bool
+    format: str
+    lyrics: str
+}
+
+schema BridgeAudio {
+    ok: bool
+    id: str
+    title: str
+    track: str
+    artist: str
+    album: str
+    duration: f32
+    thumbnail: str
+    stream_url: str
+    ext: str
+    acodec: str
+    abr: f32
+    expires_at: i64
+    error: str
+}
+
+fn bridge_quality_format(quality: str) -> str {
+    let q = str.lower(str.trim(quality))
+    if q == "low" {
+        return "ba[abr<=75]/wa/ba/ba*/b"
+    }
+    if q == "medium" {
+        return "ba[abr<=135]/ba/ba*/b"
+    }
+    return "ba/ba*/b"
+}
+
+fn mediora_bridge_version_json() -> str {
+    return json.stringify(BridgeVersion {
+        ok: true,
+        bridge: "mediora-music-bridge",
+        mediora_version: "0.6.3"
+    })
+}
+
+fn mediora_bridge_search_json(query: str, search_type: str, limit: i64) -> str {
+    let opts = Options::default()
+    let cookies: list[CookieEntry] = []
+    let items = search_youtube_tracks_filtered(query, limit, search_type, opts, cookies)
+    return json.stringify(BridgeTracks { ok: true, count: len(items), items: items })
+}
+
+fn mediora_bridge_suggest_json(query: str, limit: i64) -> str {
+    let opts = Options::default()
+    let cookies: list[CookieEntry] = []
+    let sugs = get_ytmusic_suggestions(query, limit, opts, cookies)
+    return json.stringify(BridgeSuggestions { ok: true, count: len(sugs), suggestions: sugs })
+}
+
+fn mediora_bridge_trending_json(region: str, limit: i64) -> str {
+    let opts = Options::default()
+    let cookies: list[CookieEntry] = []
+    let items = get_ytmusic_explore_trending(limit, region, opts, cookies)
+    return json.stringify(BridgeTracks { ok: true, count: len(items), items: items })
+}
+
+fn mediora_bridge_album_json(browse_id: str, limit: i64) -> str {
+    let opts = Options::default()
+    let cookies: list[CookieEntry] = []
+    let items = browse_ytmusic_tracks(browse_id, limit, true, opts, cookies)
+    return json.stringify(BridgeTracks { ok: true, count: len(items), items: items })
+}
+
+fn mediora_bridge_artist_profile_json(channel_id: str, limit: i64) -> str {
+    let opts = Options::default()
+    let cookies: list[CookieEntry] = []
+    let prof = get_ytmusic_artist_profile(channel_id, limit, limit, opts, cookies)
+    return json.stringify(BridgeArtistProfile { ok: true, profile: prof })
+}
+
+fn mediora_bridge_playlist_json(url: str, limit: i64) -> str {
+    let opts = Options::default()
+    let cookies: list[CookieEntry] = []
+    let items = extract_youtube_playlist(url, limit, opts, cookies)
+    return json.stringify(BridgeTracks { ok: true, count: len(items), items: items })
+}
+
+fn mediora_bridge_radio_json(url_or_id: str, limit: i64) -> str {
+    let opts = Options::default()
+    let cookies: list[CookieEntry] = []
+    let items = get_ytmusic_radio(url_or_id, limit, opts, cookies)
+    return json.stringify(BridgeTracks { ok: true, count: len(items), items: items })
+}
+
+fn mediora_bridge_extract_audio_json(url_or_id: str, quality: str, exclude_clients: str) -> str {
+    var target = str.trim(url_or_id)
+    if regex.is_match("^[A-Za-z0-9_-]{11}$", target) {
+        target = "https://music.youtube.com/watch?v=" + target
+    }
+    if !is_allowed_media_api_url(target) {
+        return json.stringify(BridgeAudio {
+            ok: false, id: "", title: "", track: "", artist: "", album: "",
+            duration: 0.0, thumbnail: "", stream_url: "", ext: "", acodec: "",
+            abr: 0.0, expires_at: 0, error: "Invalid or disallowed URL"
+        })
+    }
+    let opts = Options::default()
+    let cookies: list[CookieEntry] = []
+    let info = extract_youtube_excluding(target, exclude_clients, opts, cookies)
+    let sel = select_formats_sorted(info, bridge_quality_format(quality), "", "")
+    if !sel.ok || len(sel.formats) == 0 {
+        return json.stringify(BridgeAudio {
+            ok: false, id: info.id, title: info.title, track: info.track, artist: info.artist, album: info.album,
+            duration: info.duration, thumbnail: info.thumbnail, stream_url: "", ext: "", acodec: "",
+            abr: 0.0, expires_at: 0, error: "No audio formats found"
+        })
+    }
+    let f = sel.formats[0]
+    return json.stringify(BridgeAudio {
+        ok: true, id: info.id, title: info.title, track: info.track, artist: info.artist, album: info.album,
+        duration: info.duration, thumbnail: info.thumbnail, stream_url: f.url, ext: f.ext, acodec: f.acodec,
+        abr: f.abr, expires_at: extract_expire_timestamp(f.url), error: ""
+    })
+}
+
+fn mediora_bridge_lyrics_json(artist: str, title: str, duration_sec: i64, format: str) -> str {
+    let opts = Options::default()
+    let f = str.lower(str.trim(format))
+    let want_synced = f == "lrc" || len(f) == 0
+    let lyrics = fetch_lrclib_lyrics_ex(artist, title, duration_sec, want_synced, opts)
+    return json.stringify(BridgeLyrics { ok: true, format: format, lyrics: lyrics })
+}

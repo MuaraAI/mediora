@@ -26,7 +26,19 @@ schema AudioStreamInfo {
     ext: str
     acodec: str
     abr: f32
+    expires_at: i64
     error_message: str
+}
+
+fn format_for_quality_profile(quality: str) -> str {
+    let q = str.lower(str.trim(quality))
+    if q == "low" {
+        return "ba[abr<=75]/wa/ba/ba*/b"
+    }
+    if q == "medium" {
+        return "ba[abr<=135]/ba/ba*/b"
+    }
+    return "ba/ba*/b"
 }
 
 fn is_in_archive(archive_path: str, extractor: str, id: str) -> bool {
@@ -106,8 +118,40 @@ impl Mediora {
         return []
     }
 
+    fn suggest(self, query: str, limit: i64) -> list[str] {
+        let cookies = load_cookies(self.options.cookies_file)
+        return get_ytmusic_suggestions(query, limit, self.options, cookies)
+    }
+
+    fn get_radio(self, url_or_id: str, limit: i64) -> list[TrackSummary] {
+        let cookies = load_cookies(self.options.cookies_file)
+        if is_youtube_url(url_or_id) || len(url_or_id) == 11 {
+            return get_ytmusic_radio(url_or_id, limit, self.options, cookies)
+        }
+        return []
+    }
+
+    fn get_trending(self, limit: i64, region: str) -> list[TrackSummary] {
+        let cookies = load_cookies(self.options.cookies_file)
+        return get_ytmusic_explore_trending(limit, region, self.options, cookies)
+    }
+
     fn get_audio_stream(self, url_or_query: str) -> AudioStreamInfo {
-        let info = self.extract_info(url_or_query)
+        return self.get_audio_stream_excluding(url_or_query, "")
+    }
+
+    fn get_audio_stream_excluding(self, url_or_query: str, exclude_clients: str) -> AudioStreamInfo {
+        let cookies = load_cookies(self.options.cookies_file)
+        var info = VideoInfo::empty()
+        if is_youtube_url(url_or_query) || regex.is_match("^[A-Za-z0-9_-]{11}$", str.trim(url_or_query)) {
+            var target = str.trim(url_or_query)
+            if regex.is_match("^[A-Za-z0-9_-]{11}$", target) {
+                target = "https://music.youtube.com/watch?v=" + target
+            }
+            info = extract_youtube_excluding(target, exclude_clients, self.options, cookies)
+        } else {
+            info = extract_info_for_url(url_or_query, self.options, cookies)
+        }
         if len(info.formats) == 0 {
             return AudioStreamInfo {
                 ok: false,
@@ -122,6 +166,7 @@ impl Mediora {
                 ext: "",
                 acodec: "",
                 abr: 0.0,
+                expires_at: 0,
                 error_message: "No audio formats found for " + url_or_query
             }
         }
@@ -144,6 +189,7 @@ impl Mediora {
                 ext: "",
                 acodec: "",
                 abr: 0.0,
+                expires_at: 0,
                 error_message: sel.error_message
             }
         }
@@ -169,6 +215,7 @@ impl Mediora {
             ext: f.ext,
             acodec: f.acodec,
             abr: f.abr,
+            expires_at: extract_expire_timestamp(f.url),
             error_message: ""
         }
     }
@@ -201,18 +248,56 @@ impl Mediora {
         return browse_ytmusic_tracks(cid, limit, false, self.options, cookies)
     }
 
+    fn get_artist_profile(self, channel_id: str, song_limit: i64, album_limit: i64) -> ArtistProfile {
+        let cookies = load_cookies(self.options.cookies_file)
+        var cid = str.trim(channel_id)
+        let ccap = regex.captures("channel/(UC[A-Za-z0-9_-]+)", cid).unwrap_or([])
+        if len(ccap) >= 2 {
+            cid = ccap[1]
+        }
+        return get_ytmusic_artist_profile(cid, song_limit, album_limit, self.options, cookies)
+    }
+
+    fn get_lyrics_by_query(self, artist: str, track: str, format: str) -> str {
+        return self.get_lyrics_by_query_dur(artist, track, 0, format)
+    }
+
+    fn get_lyrics_by_query_dur(self, artist: str, track: str, duration_sec: i64, format: str) -> str {
+        let f = str.lower(str.trim(format))
+        let want_synced = f == "lrc" || len(f) == 0
+        return fetch_lrclib_lyrics_ex(artist, track, duration_sec, want_synced, self.options)
+    }
+
     fn get_lyrics(self, url: str, lang: str) -> str {
         return self.get_lyrics_formatted(url, lang, "raw")
     }
 
     fn get_lyrics_formatted(self, url: str, lang: str, format: str) -> str {
         let cookies = load_cookies(self.options.cookies_file)
-        let info = extract_info_for_url(url, self.options, cookies)
+        let f = str.lower(str.trim(format))
+        var target_url = str.trim(url)
+        let is_bare_yt_id = regex.is_match("^[A-Za-z0-9_-]{11}$", target_url)
+        let is_yt = is_youtube_url(target_url) || is_bare_yt_id
+        if is_bare_yt_id {
+            target_url = "https://music.youtube.com/watch?v=" + target_url
+        }
+        if (f == "plain" || f == "text") && is_yt {
+            let official = get_ytmusic_official_lyrics(target_url, self.options, cookies)
+            if len(official) > 0 {
+                return official
+            }
+        }
+        let info = extract_info_for_url(target_url, self.options, cookies)
+        if f == "lrc" && len(info.track) > 0 {
+            let synced = fetch_lrclib_lyrics_ex(info.artist, info.track, int(info.duration), true, self.options)
+            if len(synced) > 0 {
+                return synced
+            }
+        }
         for sub in info.subtitles {
             if subtitle_matches_langs(sub.lang, lang) && is_safe_http_url(sub.url) {
                 let resp = http_get_text(sub.url, self.options, {}, cookies)
                 if resp.ok {
-                    let f = str.lower(str.trim(format))
                     if f == "lrc" {
                         return format_lyrics_lrc(resp.body)
                     }
@@ -222,6 +307,15 @@ impl Mediora {
                     return resp.body
                 }
             }
+        }
+        if is_yt {
+            let official = get_ytmusic_official_lyrics(target_url, self.options, cookies)
+            if len(official) > 0 {
+                return official
+            }
+        }
+        if len(info.track) > 0 {
+            return fetch_lrclib_lyrics_ex(info.artist, info.track, int(info.duration), f == "lrc", self.options)
         }
         return ""
     }

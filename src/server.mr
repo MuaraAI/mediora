@@ -21,6 +21,11 @@ schema SearchResponse {
     results: list[TrackSummary]
 }
 
+schema ArtistProfileResponse {
+    ok: bool
+    profile: ArtistProfile
+}
+
 schema PlaylistResponse {
     ok: bool
     url: str
@@ -34,6 +39,20 @@ schema LyricsResponse {
     lang: str
     format: str
     lyrics: str
+}
+
+schema SuggestResponse {
+    ok: bool
+    query: str
+    count: i64
+    suggestions: list[str]
+}
+
+schema TrendingResponse {
+    ok: bool
+    region: str
+    count: i64
+    tracks: list[TrackSummary]
 }
 
 schema RelatedResponse {
@@ -173,6 +192,30 @@ fn handle_api_request(req: Request) -> Response {
         return json_cors_response(200, json.stringify(resp))
     }
 
+    if req.path == "/api/suggest" {
+        let q = get_query_param(req.query, "q")
+        if len(q) == 0 {
+            return json_cors_response(400, json.stringify(ErrorResponse { ok: false, error: "Missing query parameter: q" }))
+        }
+        let limit = parse_bounded_limit(req.query, 10, 20)
+        let client = Mediora::default()
+        let sugs = client.suggest(q, limit)
+        let resp = SuggestResponse { ok: true, query: q, count: len(sugs), suggestions: sugs }
+        return json_cors_response(200, json.stringify(resp))
+    }
+
+    if req.path == "/api/trending" {
+        var gl = str.upper(str.trim(get_query_param(req.query, "gl")))
+        if len(gl) != 2 || !regex.is_match("^[A-Z]{2}$", gl) {
+            gl = "ID"
+        }
+        let limit = parse_bounded_limit(req.query, 20, 50)
+        let client = Mediora::default()
+        let tracks = client.get_trending(limit, gl)
+        let resp = TrendingResponse { ok: true, region: gl, count: len(tracks), tracks: tracks }
+        return json_cors_response(200, json.stringify(resp))
+    }
+
     if req.path == "/api/stream" {
         let url = get_query_param(req.query, "url")
         if len(url) == 0 {
@@ -183,8 +226,11 @@ fn handle_api_request(req: Request) -> Response {
         }
         var opts = default_options()
         let fmt = get_query_param(req.query, "format")
+        let quality = get_query_param(req.query, "quality")
         if len(fmt) > 0 {
             opts.format = fmt
+        } else if len(quality) > 0 {
+            opts.format = format_for_quality_profile(quality)
         } else {
             opts.format = "ba/ba*/b"
         }
@@ -192,8 +238,9 @@ fn handle_api_request(req: Request) -> Response {
         if len(sort_spec) > 0 {
             opts.format_sort = sort_spec
         }
+        let exclude = get_query_param(req.query, "exclude")
         let client = Mediora::new(opts)
-        let stream = client.get_audio_stream(url)
+        let stream = client.get_audio_stream_excluding(url, exclude)
         var status: i64 = 200
         if !stream.ok {
             status = 404
@@ -211,8 +258,11 @@ fn handle_api_request(req: Request) -> Response {
         }
         var opts = default_options()
         let fmt = get_query_param(req.query, "format")
+        let quality = get_query_param(req.query, "quality")
         if len(fmt) > 0 {
             opts.format = fmt
+        } else if len(quality) > 0 {
+            opts.format = format_for_quality_profile(quality)
         } else {
             opts.format = "ba/ba*/b"
         }
@@ -220,8 +270,9 @@ fn handle_api_request(req: Request) -> Response {
         if len(sort_spec) > 0 {
             opts.format_sort = sort_spec
         }
+        let exclude = get_query_param(req.query, "exclude")
         let client = Mediora::new(opts)
-        let stream = client.get_audio_stream(url)
+        let stream = client.get_audio_stream_excluding(url, exclude)
         if !stream.ok || len(stream.stream_url) == 0 || !is_safe_http_url(stream.stream_url) {
             return json_cors_response(404, json.stringify(ErrorResponse { ok: false, error: "Audio stream unavailable" }))
         }
@@ -231,6 +282,7 @@ fn handle_api_request(req: Request) -> Response {
         hdrs["X-Mediora-Ext"] = strip_crlf(stream.ext)
         hdrs["X-Mediora-Acodec"] = strip_crlf(stream.acodec)
         hdrs["X-Mediora-Abr"] = str(stream.abr)
+        hdrs["X-Mediora-Expires-At"] = str(stream.expires_at)
         return http.response(302, audio_mime_for_ext(stream.ext), "", hdrs)
     }
 
@@ -259,6 +311,21 @@ fn handle_api_request(req: Request) -> Response {
         let client = Mediora::default()
         let tracks = client.get_album(bid, limit)
         let resp = PlaylistResponse { ok: true, url: "https://music.youtube.com/browse/" + bid, count: len(tracks), tracks: tracks }
+        return json_cors_response(200, json.stringify(resp))
+    }
+
+    if req.path == "/api/artist/profile" {
+        let cid = get_query_param(req.query, "id")
+        if len(cid) == 0 {
+            return json_cors_response(400, json.stringify(ErrorResponse { ok: false, error: "Missing query parameter: id" }))
+        }
+        if !is_valid_browse_id(cid) {
+            return json_cors_response(400, json.stringify(ErrorResponse { ok: false, error: "Invalid artist id" }))
+        }
+        let limit = parse_bounded_limit(req.query, 20, 50)
+        let client = Mediora::default()
+        let profile = client.get_artist_profile(cid, limit, limit)
+        let resp = ArtistProfileResponse { ok: true, profile: profile }
         return json_cors_response(200, json.stringify(resp))
     }
 
@@ -292,6 +359,21 @@ fn handle_api_request(req: Request) -> Response {
         return json_cors_response(200, json.stringify(resp))
     }
 
+    if req.path == "/api/radio" {
+        let url = get_query_param(req.query, "url")
+        if len(url) == 0 {
+            return json_cors_response(400, json.stringify(ErrorResponse { ok: false, error: "Missing query parameter: url" }))
+        }
+        if !is_allowed_media_api_url(url) && !regex.is_match("^[A-Za-z0-9_-]{11}$", url) {
+            return json_cors_response(400, json.stringify(ErrorResponse { ok: false, error: "Unsupported or disallowed URL or video ID" }))
+        }
+        let limit = parse_bounded_limit(req.query, 25, 50)
+        let client = Mediora::default()
+        let tracks = client.get_radio(url, limit)
+        let resp = RelatedResponse { ok: true, url: url, count: len(tracks), tracks: tracks }
+        return json_cors_response(200, json.stringify(resp))
+    }
+
     if req.path == "/api/related" {
         let url = get_query_param(req.query, "url")
         if len(url) == 0 {
@@ -308,13 +390,8 @@ fn handle_api_request(req: Request) -> Response {
     }
 
     if req.path == "/api/lyrics" {
-        let url = get_query_param(req.query, "url")
-        if len(url) == 0 {
-            return json_cors_response(400, json.stringify(ErrorResponse { ok: false, error: "Missing query parameter: url" }))
-        }
-        if !is_allowed_media_api_url(url) {
-            return json_cors_response(400, json.stringify(ErrorResponse { ok: false, error: "Unsupported or disallowed URL" }))
-        }
+        let artist_q = get_query_param(req.query, "artist")
+        let title_q = get_query_param(req.query, "title")
         var lang = get_query_param(req.query, "lang")
         if len(lang) == 0 {
             lang = "en"
@@ -322,6 +399,24 @@ fn handle_api_request(req: Request) -> Response {
         var fmt = get_query_param(req.query, "format")
         if len(fmt) == 0 {
             fmt = "lrc"
+        }
+        if len(title_q) > 0 {
+            var dur_sec: i64 = 0
+            let dur_raw = str.trim(get_query_param(req.query, "duration"))
+            if len(dur_raw) > 0 && regex.is_match("^[0-9]+$", dur_raw) {
+                dur_sec = int(dur_raw)
+            }
+            let client = Mediora::default()
+            let lyrics = client.get_lyrics_by_query_dur(artist_q, title_q, dur_sec, fmt)
+            let resp = LyricsResponse { ok: true, url: "", lang: lang, format: fmt, lyrics: lyrics }
+            return json_cors_response(200, json.stringify(resp))
+        }
+        let url = get_query_param(req.query, "url")
+        if len(url) == 0 {
+            return json_cors_response(400, json.stringify(ErrorResponse { ok: false, error: "Missing query parameter: url (or artist+title)" }))
+        }
+        if !is_allowed_media_api_url(url) && !regex.is_match("^[A-Za-z0-9_-]{11}$", url) {
+            return json_cors_response(400, json.stringify(ErrorResponse { ok: false, error: "Unsupported or disallowed URL" }))
         }
         let client = Mediora::default()
         let lyrics = client.get_lyrics_formatted(url, lang, fmt)
@@ -335,6 +430,6 @@ fn handle_api_request(req: Request) -> Response {
 fn start_server(host: str, port: i64) {
     let addr = host + ":" + str(port)
     print("[mediora] Music API server listening on http://" + addr)
-    print("[mediora] Endpoints: GET /health, /api/search?q=...&type=song|album|artist|live|all, /api/stream?url=..., /api/play?url=..., /api/info?url=..., /api/album?id=..., /api/artist?id=..., /api/playlist?url=..., /api/related?url=..., /api/lyrics?url=...&format=lrc|plain|raw")
+    print("[mediora] Endpoints: GET /health, /api/suggest?q=..., /api/trending?gl=ID, /api/search?q=...&type=song|album|artist|playlist|live|all, /api/stream?url=...&quality=low|medium|high, /api/play?url=...&quality=low|medium|high, /api/info?url=..., /api/album?id=..., /api/artist?id=..., /api/artist/profile?id=..., /api/playlist?url=..., /api/radio?url=..., /api/related?url=..., /api/lyrics?url=...&artist=...&title=...&format=lrc|plain|raw")
     http.serve(addr, handle_api_request)
 }

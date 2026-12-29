@@ -4,6 +4,20 @@
 
 Semua perubahan penting pada **Mediora** dicatat di berkas ini.
 
+## [0.6.3] - 2026-12-29
+
+### Ditambahkan & Ditingkatkan
+- **Rantai Fallback Playback YouTube 5 Lapis (`IOS` Primary)**: Urutan baru `extract_youtube_excluding()` menjadi **`IOS` (`20.10.4`) → `ANDROID` (`20.10.38`) → `ANDROID_VR` (`1.65.10`) → `VISIONOS` → `ytInitialPlayerResponse`**, mengatasi `LOGIN_REQUIRED` pada lagu label besar, Topic, dan VEVO (terverifikasi `HTTP 206` live).
+- **Exclude Client, `expires_at` & Quality Profiles**: Menambahkan parameter `?exclude=IOS,ANDROID` (`get_audio_stream_excluding`), `AudioStreamInfo.expires_at` (+ header `X-Mediora-Expires-At` di `/api/play`), dan `?quality=low|medium|high`.
+- **API Discovery YouTube Music Lengkap**:
+  - `GET /api/suggest?q=...&limit=10` — autocomplete pencarian (`music/get_search_suggestions`).
+  - `GET /api/trending?gl=ID&limit=20` — lagu trending regional (`FEmusic_explore`).
+  - `GET /api/radio?url=...&limit=25` — queue radio pintar (`RDAMVM<id>` / `playlistPanelVideoRenderer`).
+  - `GET /api/search?q=...&type=playlist` — pencarian playlist komunitas (otomatis strip prefix `VL` → `PL...`).
+  - `GET /api/artist/profile?id=UC...` — `ArtistProfile` lengkap (`name`, cover HD, `description`, `subscribers`, `top_songs`, dan `albums`).
+- **Lirik Sinkron Karaoke (`LRCLIB` + `MPLYt_` Resmi)**: Menambahkan `fetch_lrclib_lyrics_ex()` dengan pembersihan noise `(Official Video)`/`[MV]`/`[Lyrics]`/`- Topic`, parameter `&duration=`, fallback `/api/search`, lirik resmi YT Music `MPLYt_`, dan `GET /api/lyrics?artist=...&title=...&duration=...&format=lrc`. Perbaikan bare 11-char video ID di `get_lyrics_formatted()`.
+- **Bridge C-ABI Resmi (`src/bridge.mr`)**: Bridge JSON 10 fungsi bebas `spawn` untuk konsumen FFI/JNI/Desktop (seperti Sonora), terverifikasi compile menjadi shared library **`322 KB`** via `MORA_NATIVE_COMPILER=rust mora build --shared`.
+
 ## [0.6.2] - 2026-12-28
 
 ### Ditambahkan & Ditingkatkan
