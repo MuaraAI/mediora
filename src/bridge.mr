@@ -46,6 +46,9 @@ schema BridgeAudio {
     duration: f32
     thumbnail: str
     stream_url: str
+    hls_url: str
+    client_name: str
+    user_agent: str
     ext: str
     acodec: str
     abr: f32
@@ -68,7 +71,7 @@ fn mediora_bridge_version_json() -> str {
     return json.stringify(BridgeVersion {
         ok: true,
         bridge: "mediora-music-bridge",
-        mediora_version: "0.6.3"
+        mediora_version: "0.6.4"
     })
 }
 
@@ -129,8 +132,8 @@ fn mediora_bridge_extract_audio_json(url_or_id: str, quality: str, exclude_clien
     if !is_allowed_media_api_url(target) {
         return json.stringify(BridgeAudio {
             ok: false, id: "", title: "", track: "", artist: "", album: "",
-            duration: 0.0, thumbnail: "", stream_url: "", ext: "", acodec: "",
-            abr: 0.0, expires_at: 0, error: "Invalid or disallowed URL"
+            duration: 0.0, thumbnail: "", stream_url: "", hls_url: "", client_name: "", user_agent: "",
+            ext: "", acodec: "", abr: 0.0, expires_at: 0, error: "Invalid or disallowed URL"
         })
     }
     let opts = Options::default()
@@ -140,15 +143,21 @@ fn mediora_bridge_extract_audio_json(url_or_id: str, quality: str, exclude_clien
     if !sel.ok || len(sel.formats) == 0 {
         return json.stringify(BridgeAudio {
             ok: false, id: info.id, title: info.title, track: info.track, artist: info.artist, album: info.album,
-            duration: info.duration, thumbnail: info.thumbnail, stream_url: "", ext: "", acodec: "",
-            abr: 0.0, expires_at: 0, error: "No audio formats found"
+            duration: info.duration, thumbnail: info.thumbnail, stream_url: "",
+            hls_url: find_hls_manifest_url(info.formats),
+            client_name: info.http_headers.get("X-Mediora-Client", ""),
+            user_agent: info.http_headers.get("User-Agent", ""),
+            ext: "", acodec: "", abr: 0.0, expires_at: 0, error: "No audio formats found"
         })
     }
     let f = sel.formats[0]
     return json.stringify(BridgeAudio {
         ok: true, id: info.id, title: info.title, track: info.track, artist: info.artist, album: info.album,
-        duration: info.duration, thumbnail: info.thumbnail, stream_url: f.url, ext: f.ext, acodec: f.acodec,
-        abr: f.abr, expires_at: extract_expire_timestamp(f.url), error: ""
+        duration: info.duration, thumbnail: info.thumbnail, stream_url: f.url,
+        hls_url: find_hls_manifest_url(info.formats),
+        client_name: f.http_headers.get("X-Mediora-Client", info.http_headers.get("X-Mediora-Client", "")),
+        user_agent: f.http_headers.get("User-Agent", info.http_headers.get("User-Agent", "")),
+        ext: f.ext, acodec: f.acodec, abr: f.abr, expires_at: extract_expire_timestamp(f.url), error: ""
     })
 }
 

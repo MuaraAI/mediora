@@ -35,7 +35,7 @@ fn main() {
 - `Options`: Full configuration struct (`Options::default()`).
 - `VideoInfo`: Extracted metadata (`id`, `title`, `track`, `artist`, `album`, `album_artist`, `genre`, `release_year`, `release_date`, `track_number`, `disc_number`, `tags`, `uploader`, `duration`, `formats`, `subtitles`, `thumbnails`, `chapters`, `extractor`, `webpage_url`, etc.).
 - `TrackSummary`: Lightweight track item returned by search, album, artist, playlist, and related APIs (`id`, `title`, `artist`, `album`, `duration`, `thumbnail`, `url`, `extractor`, `is_live`).
-- `AudioStreamInfo`: Resolved playable audio stream (`ok`, `id`, `title`, `track`, `artist`, `album`, `duration`, `thumbnail`, `stream_url`, `ext`, `acodec`, `abr`, `expires_at`, `error_message`).
+- `AudioStreamInfo`: Resolved playable audio stream (`ok`, `id`, `title`, `track`, `artist`, `album`, `duration`, `thumbnail`, `stream_url`, `hls_url`, `client_name`, `user_agent`, `ext`, `acodec`, `abr`, `expires_at`, `error_message`).
 - `ArtistProfile`: Full artist profile (`id`, `name`, `description`, `subscribers`, `thumbnail`, `url`, `top_songs`, `albums`).
 - `Format`: Individual stream (`format_id`, `url`, `ext`, `protocol`, `vcodec`, `acodec`, `width`, `height`, `fps`, `tbr`, `abr`, `filesize`).
 - `DownloadResult`: Result of `download()` (`success`, `id`, `title`, `filepath`, `bytes_downloaded`, `elapsed_ms`, `error_message`).

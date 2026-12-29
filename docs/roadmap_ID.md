@@ -21,4 +21,5 @@
 | **`v0.6.0`** | **5-Platform Sosial + Foto** | YouTube `VISIONOS` + `&range=`, TikTok SHA-256 PoW, caption & carousel IG/Threads/X | Selesai |
 | **`v0.6.1`** | **Entry Library & Search** | Entry `mora.toml` library, `ytsearch:` / `scsearch:`, `examples/audio_stream.mr` | Selesai |
 | **`v0.6.2`** | **Ekosistem Musik & Server API** | Metadata/tag musik & lirik LRC, YouTube Music `WEB_REMIX` (songs/albums/artists/related), `mediora serve`, hardening keamanan | Selesai |
-| **`v0.6.3`** | **Playback Tembus, Radio, LRCLIB & Bridge** | Fallback 5 lapis `IOS`/`ANDROID`, `expires_at`, quality profile, suggest/trending/radio/search playlist, artist profile, lirik LRCLIB sinkron, `src/bridge.mr` (`.so` `322 KB`) | **Selesai** |
+| **`v0.6.3`** | **Playback Tembus, Radio, LRCLIB & Bridge** | Fallback 5 lapis `IOS`/`ANDROID`, `expires_at`, quality profile, suggest/trending/radio/search playlist, artist profile, lirik LRCLIB sinkron, `src/bridge.mr` (`.so` `322 KB`) | Selesai |
+| **`v0.6.4`** | **Playback Full-Song & Fallback HLS** | `VISIONOS` + `visitorData` primary, propagasi `client_name`/`user_agent`/`hls_url` di `AudioStreamInfo`, `/api/stream`, `/api/play`, dan `src/bridge.mr` | **Selesai** |

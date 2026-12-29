@@ -4,6 +4,13 @@
 
 Semua perubahan penting pada **Mediora** dicatat di berkas ini.
 
+## [0.6.4] - 2026-12-29
+
+### Diperbaiki & Ditingkatkan
+- **Perbaikan Playback Full-Song (`VISIONOS` Primary + Matching `User-Agent` + Fallback `hls_url`)**: Pengujian byte-range live `start` / `mid (50%)` / `end` menunjukkan client `IOS`, `ANDROID`, dan `ANDROID_VR` bisa terkena `HTTP 403` di tengah lagu karena PO-token, sedangkan `VISIONOS` (`1.02` + `visitorData`) lolos **`206 | 206 | 206` full song** dengan `User-Agent` yang cocok — dan `hls_url`-nya lolos **`END:200`** bahkan saat `direct` terkena `403` (`4/4` lagu terverifikasi).
+- **Propagasi Metadata Playback**: Menambahkan `client_name`, `user_agent`, dan `hls_url` di `AudioStreamInfo`, `BridgeAudio` (`src/bridge.mr`), JSON `/api/stream`, dan header `/api/play` (`X-Mediora-Client`, `X-Mediora-User-Agent`, `X-Mediora-Hls-Url`).
+- **Header Format Otomatis**: Menambahkan `attach_client_headers()` dan `find_hls_manifest_url()` di `src/extractors/youtube.mr`.
+
 ## [0.6.3] - 2026-12-29
 
 ### Ditambahkan & Ditingkatkan

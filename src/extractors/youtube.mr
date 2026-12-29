@@ -1577,6 +1577,30 @@ fn extract_youtube(url: str, opts: Options, cookies: list[CookieEntry]) -> Video
     return extract_youtube_excluding(url, "", opts, cookies)
 }
 
+fn attach_client_headers(info: VideoInfo, client_name: str, ua: str) -> VideoInfo {
+    var out = info
+    out.http_headers["User-Agent"] = ua
+    out.http_headers["X-Mediora-Client"] = client_name
+    var updated_formats: list[Format] = []
+    for f in out.formats {
+        var nf = f
+        nf.http_headers["User-Agent"] = ua
+        nf.http_headers["X-Mediora-Client"] = client_name
+        updated_formats.push(nf)
+    }
+    out.formats = updated_formats
+    return out
+}
+
+fn find_hls_manifest_url(formats: list[Format]) -> str {
+    for f in formats {
+        if f.protocol == "m3u8_native" && len(f.url) > 0 {
+            return f.url
+        }
+    }
+    return ""
+}
+
 fn extract_youtube_excluding(url: str, exclude_csv: str, opts: Options, cookies: list[CookieEntry]) -> VideoInfo {
     var vid = extract_youtube_id(url)
     if len(vid) == 0 && (str.starts_with(str.lower(url), "ytsearch") || str.starts_with(str.lower(url), "ytmsearch")) {
@@ -1613,65 +1637,12 @@ fn extract_youtube_excluding(url: str, exclude_csv: str, opts: Options, cookies:
         api_url = "https://www.youtube.com/youtubei/v1/player?key=" + api_key + "&prettyPrint=false"
     }
 
-    // 1. Try IOS Innertube client first (highest success rate on major-label / Topic / VEVO tracks, HTTP 206 even without UA)
-    if !client_is_excluded("IOS", exclude_csv) {
-        let ios_payload = "{\"videoId\":\"" + json_escape_str(vid) + "\",\"context\":{\"client\":{\"clientName\":\"IOS\",\"clientVersion\":\"20.10.4\",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\",\"visitorData\":\"" + json_escape_str(visitor_data) + "\",\"hl\":\"en\",\"gl\":\"US\"}}}"
-        var ios_hdrs: map[str, str] = {}
-        ios_hdrs["User-Agent"] = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
-        ios_hdrs["X-YouTube-Client-Name"] = "5"
-        ios_hdrs["X-YouTube-Client-Version"] = "20.10.4"
-        if len(visitor_data) > 0 {
-            ios_hdrs["X-Goog-Visitor-Id"] = visitor_data
-        }
-        let ios_resp = http_post_json(api_url, ios_payload, opts, ios_hdrs, cookies)
-        if ios_resp.ok {
-            let info = parse_youtube_player_json(ios_resp.body, page_url)
-            if len(info.formats) > 0 {
-                return enrich_from_watch_html(info, page_resp.body, url)
-            }
-        }
-    }
-
-    // 2. Fallback: ANDROID Innertube client (matches Sonora YouTubeClient.kt chain)
-    if !client_is_excluded("ANDROID", exclude_csv) {
-        let and_payload = "{\"videoId\":\"" + json_escape_str(vid) + "\",\"context\":{\"client\":{\"clientName\":\"ANDROID\",\"clientVersion\":\"20.10.38\",\"androidSdkVersion\":34,\"osName\":\"Android\",\"osVersion\":\"14\",\"visitorData\":\"" + json_escape_str(visitor_data) + "\",\"hl\":\"en\",\"gl\":\"US\"}}}"
-        var and_hdrs: map[str, str] = {}
-        and_hdrs["User-Agent"] = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"
-        and_hdrs["X-YouTube-Client-Name"] = "3"
-        and_hdrs["X-YouTube-Client-Version"] = "20.10.38"
-        if len(visitor_data) > 0 {
-            and_hdrs["X-Goog-Visitor-Id"] = visitor_data
-        }
-        let and_resp = http_post_json(api_url, and_payload, opts, and_hdrs, cookies)
-        if and_resp.ok {
-            let info = parse_youtube_player_json(and_resp.body, page_url)
-            if len(info.formats) > 0 {
-                return enrich_from_watch_html(info, page_resp.body, url)
-            }
-        }
-    }
-
-    // 3. Fallback: ANDROID_VR Innertube client
-    if !client_is_excluded("ANDROID_VR", exclude_csv) {
-        let vr_payload = "{\"videoId\":\"" + json_escape_str(vid) + "\",\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\",\"clientVersion\":\"1.65.10\",\"androidSdkVersion\":32,\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"osName\":\"Android\",\"osVersion\":\"12L\",\"hl\":\"en\",\"gl\":\"US\"}}}"
-        var hdrs: map[str, str] = {}
-        hdrs["User-Agent"] = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user) gzip"
-        hdrs["X-YouTube-Client-Name"] = "28"
-        hdrs["X-YouTube-Client-Version"] = "1.65.10"
-        let resp = http_post_json(api_url, vr_payload, opts, hdrs, cookies)
-        if resp.ok {
-            let info = parse_youtube_player_json(resp.body, page_url)
-            if len(info.formats) > 0 {
-                return enrich_from_watch_html(info, page_resp.body, url)
-            }
-        }
-    }
-
-    // 4. Fallback: VISIONOS Innertube client with visitorData (no JS player required)
+    // 1. Try VISIONOS Innertube client + visitorData FIRST (verified full-song start/mid/end 206 with matching UA, plus HLS fallback 200)
     if !client_is_excluded("VISIONOS", exclude_csv) {
+        let vis_ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
         let vis_payload = "{\"videoId\":\"" + json_escape_str(vid) + "\",\"context\":{\"client\":{\"clientName\":\"VISIONOS\",\"clientVersion\":\"1.02\",\"deviceMake\":\"Apple\",\"deviceModel\":\"RealityDevice17,1\",\"osName\":\"visionOS\",\"osVersion\":\"26.5.23O471\",\"visitorData\":\"" + json_escape_str(visitor_data) + "\",\"hl\":\"en\",\"gl\":\"US\"}}}"
         var vis_hdrs: map[str, str] = {}
-        vis_hdrs["User-Agent"] = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+        vis_hdrs["User-Agent"] = vis_ua
         vis_hdrs["X-YouTube-Client-Name"] = "101"
         vis_hdrs["X-YouTube-Client-Version"] = "1.02"
         if len(visitor_data) > 0 {
@@ -1681,7 +1652,64 @@ fn extract_youtube_excluding(url: str, exclude_csv: str, opts: Options, cookies:
         if vis_resp.ok {
             let info = parse_youtube_player_json(vis_resp.body, page_url)
             if len(info.formats) > 0 {
-                return enrich_from_watch_html(info, page_resp.body, url)
+                return attach_client_headers(enrich_from_watch_html(info, page_resp.body, url), "VISIONOS", vis_ua)
+            }
+        }
+    }
+
+    // 2. Fallback: IOS Innertube client
+    if !client_is_excluded("IOS", exclude_csv) {
+        let ios_ua = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+        let ios_payload = "{\"videoId\":\"" + json_escape_str(vid) + "\",\"context\":{\"client\":{\"clientName\":\"IOS\",\"clientVersion\":\"20.10.4\",\"deviceMake\":\"Apple\",\"deviceModel\":\"iPhone16,2\",\"osName\":\"iPhone\",\"osVersion\":\"18.3.2.22D82\",\"visitorData\":\"" + json_escape_str(visitor_data) + "\",\"hl\":\"en\",\"gl\":\"US\"}}}"
+        var ios_hdrs: map[str, str] = {}
+        ios_hdrs["User-Agent"] = ios_ua
+        ios_hdrs["X-YouTube-Client-Name"] = "5"
+        ios_hdrs["X-YouTube-Client-Version"] = "20.10.4"
+        if len(visitor_data) > 0 {
+            ios_hdrs["X-Goog-Visitor-Id"] = visitor_data
+        }
+        let ios_resp = http_post_json(api_url, ios_payload, opts, ios_hdrs, cookies)
+        if ios_resp.ok {
+            let info = parse_youtube_player_json(ios_resp.body, page_url)
+            if len(info.formats) > 0 {
+                return attach_client_headers(enrich_from_watch_html(info, page_resp.body, url), "IOS", ios_ua)
+            }
+        }
+    }
+
+    // 3. Fallback: ANDROID Innertube client
+    if !client_is_excluded("ANDROID", exclude_csv) {
+        let and_ua = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip"
+        let and_payload = "{\"videoId\":\"" + json_escape_str(vid) + "\",\"context\":{\"client\":{\"clientName\":\"ANDROID\",\"clientVersion\":\"20.10.38\",\"androidSdkVersion\":34,\"osName\":\"Android\",\"osVersion\":\"14\",\"visitorData\":\"" + json_escape_str(visitor_data) + "\",\"hl\":\"en\",\"gl\":\"US\"}}}"
+        var and_hdrs: map[str, str] = {}
+        and_hdrs["User-Agent"] = and_ua
+        and_hdrs["X-YouTube-Client-Name"] = "3"
+        and_hdrs["X-YouTube-Client-Version"] = "20.10.38"
+        if len(visitor_data) > 0 {
+            and_hdrs["X-Goog-Visitor-Id"] = visitor_data
+        }
+        let and_resp = http_post_json(api_url, and_payload, opts, and_hdrs, cookies)
+        if and_resp.ok {
+            let info = parse_youtube_player_json(and_resp.body, page_url)
+            if len(info.formats) > 0 {
+                return attach_client_headers(enrich_from_watch_html(info, page_resp.body, url), "ANDROID", and_ua)
+            }
+        }
+    }
+
+    // 4. Fallback: ANDROID_VR Innertube client
+    if !client_is_excluded("ANDROID_VR", exclude_csv) {
+        let vr_ua = "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user) gzip"
+        let vr_payload = "{\"videoId\":\"" + json_escape_str(vid) + "\",\"context\":{\"client\":{\"clientName\":\"ANDROID_VR\",\"clientVersion\":\"1.65.10\",\"androidSdkVersion\":32,\"deviceMake\":\"Oculus\",\"deviceModel\":\"Quest 3\",\"osName\":\"Android\",\"osVersion\":\"12L\",\"hl\":\"en\",\"gl\":\"US\"}}}"
+        var hdrs: map[str, str] = {}
+        hdrs["User-Agent"] = vr_ua
+        hdrs["X-YouTube-Client-Name"] = "28"
+        hdrs["X-YouTube-Client-Version"] = "1.65.10"
+        let resp = http_post_json(api_url, vr_payload, opts, hdrs, cookies)
+        if resp.ok {
+            let info = parse_youtube_player_json(resp.body, page_url)
+            if len(info.formats) > 0 {
+                return attach_client_headers(enrich_from_watch_html(info, page_resp.body, url), "ANDROID_VR", vr_ua)
             }
         }
     }
