@@ -283,6 +283,15 @@ fn handle_api_request(req: Request) -> Response {
         hdrs["X-Mediora-Acodec"] = strip_crlf(stream.acodec)
         hdrs["X-Mediora-Abr"] = str(stream.abr)
         hdrs["X-Mediora-Expires-At"] = str(stream.expires_at)
+        if len(stream.client_name) > 0 {
+            hdrs["X-Mediora-Client"] = strip_crlf(stream.client_name)
+        }
+        if len(stream.user_agent) > 0 {
+            hdrs["X-Mediora-User-Agent"] = strip_crlf(stream.user_agent)
+        }
+        if len(stream.hls_url) > 0 && is_safe_http_url(stream.hls_url) {
+            hdrs["X-Mediora-Hls-Url"] = strip_crlf(stream.hls_url)
+        }
         return http.response(302, audio_mime_for_ext(stream.ext), "", hdrs)
     }
 

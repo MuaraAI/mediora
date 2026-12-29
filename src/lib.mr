@@ -23,6 +23,9 @@ schema AudioStreamInfo {
     duration: f32
     thumbnail: str
     stream_url: str
+    hls_url: str
+    client_name: str
+    user_agent: str
     ext: str
     acodec: str
     abr: f32
@@ -163,6 +166,9 @@ impl Mediora {
                 duration: info.duration,
                 thumbnail: info.thumbnail,
                 stream_url: "",
+                hls_url: "",
+                client_name: "",
+                user_agent: "",
                 ext: "",
                 acodec: "",
                 abr: 0.0,
@@ -186,6 +192,9 @@ impl Mediora {
                 duration: info.duration,
                 thumbnail: info.thumbnail,
                 stream_url: "",
+                hls_url: find_hls_manifest_url(info.formats),
+                client_name: info.http_headers.get("X-Mediora-Client", ""),
+                user_agent: info.http_headers.get("User-Agent", ""),
                 ext: "",
                 acodec: "",
                 abr: 0.0,
@@ -212,6 +221,9 @@ impl Mediora {
             duration: info.duration,
             thumbnail: info.thumbnail,
             stream_url: f.url,
+            hls_url: find_hls_manifest_url(info.formats),
+            client_name: f.http_headers.get("X-Mediora-Client", info.http_headers.get("X-Mediora-Client", "")),
+            user_agent: f.http_headers.get("User-Agent", info.http_headers.get("User-Agent", "")),
             ext: f.ext,
             acodec: f.acodec,
             abr: f.abr,

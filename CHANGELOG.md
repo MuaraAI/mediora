@@ -4,6 +4,13 @@
 
 All notable changes to **Mediora** are documented in this file.
 
+## [0.6.4] - 2026-12-29
+
+### Fixed & Improved
+- **Full-Song Playback Fix (`VISIONOS` Primary + Matching `User-Agent` + `hls_url` Fallback)**: Live `start` / `mid (50%)` / `end` byte-range testing revealed that `IOS`, `ANDROID`, and `ANDROID_VR` return `HTTP 403` mid-song on several tracks without a PO-token, whereas `VISIONOS` (`1.02` + `visitorData`) passes full-song `206 | 206 | 206` when sent with its matching `User-Agent` — and its `hls_url` passes `END:200` even when direct byte-range hits `403` (`4/4` tracks verified).
+- **Propagated Playback Metadata**: Added `client_name`, `user_agent`, and `hls_url` to `AudioStreamInfo`, `BridgeAudio` (`src/bridge.mr`), `/api/stream` JSON, and `/api/play` headers (`X-Mediora-Client`, `X-Mediora-User-Agent`, `X-Mediora-Hls-Url`).
+- **Format Header Attachment**: Added `attach_client_headers()` and `find_hls_manifest_url()` in `src/extractors/youtube.mr`.
+
 ## [0.6.3] - 2026-12-29
 
 ### Added & Improved

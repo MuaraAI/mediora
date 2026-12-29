@@ -19,7 +19,25 @@ test "v0.6.3 clean track title strips video noise" {
 test "v0.6.3 official bridge version and invalid url guard" {
     let ver = mediora_bridge_version_json()
     assert(str.contains(ver, "mediora-music-bridge"))
-    assert(str.contains(ver, "0.6.3"))
+    assert(str.contains(ver, "0.6.4"))
     let bad = mediora_bridge_extract_audio_json("http://127.0.0.1:8080/secret", "high", "")
     assert(str.contains(bad, "\"ok\":false"))
+}
+
+test "v0.6.4 attach_client_headers and find_hls_manifest_url" {
+    var info = VideoInfo::empty()
+    var f1 = Format::empty()
+    f1.format_id = "251"
+    f1.url = "https://rr1.googlevideo.com/audio"
+    var f2 = Format::empty()
+    f2.format_id = "hls"
+    f2.protocol = "m3u8_native"
+    f2.url = "https://manifest.googlevideo.com/api/manifest/hls_variant/test.m3u8"
+    info.formats = [f1, f2]
+
+    let enriched = attach_client_headers(info, "VISIONOS", "TestUA/1.0")
+    assert_eq(enriched.http_headers.get("X-Mediora-Client", ""), "VISIONOS")
+    assert_eq(enriched.http_headers.get("User-Agent", ""), "TestUA/1.0")
+    assert_eq(enriched.formats[0].http_headers.get("User-Agent", ""), "TestUA/1.0")
+    assert_eq(find_hls_manifest_url(enriched.formats), "https://manifest.googlevideo.com/api/manifest/hls_variant/test.m3u8")
 }

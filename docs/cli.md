@@ -1,6 +1,6 @@
 [English](cli.md) | [Bahasa Indonesia](cli_ID.md)
 
-# Mediora CLI Reference (`v0.6.3`)
+# Mediora CLI Reference (`v0.6.4`)
 
 ```bash
 mediora [OPTIONS] URL [URL...]
@@ -12,7 +12,7 @@ mediora serve [--host 127.0.0.1] [--port 8080]
 | Flag | Description |
 | :--- | :--- |
 | `-h`, `--help` | Print help text and exit |
-| `--version` | Print Mediora version (`0.6.3`) and exit |
+| `--version` | Print Mediora version (`0.6.4`) and exit |
 | `-i`, `--ignore-errors` | Continue on download or post-processing errors |
 | `-a`, `--batch-file FILE` | Read URLs from a text file (one URL per line, `#` comments ignored) |
 
