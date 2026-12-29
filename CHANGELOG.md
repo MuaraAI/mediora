@@ -4,6 +4,20 @@
 
 All notable changes to **Mediora** are documented in this file.
 
+## [0.6.3] - 2026-12-29
+
+### Added & Improved
+- **5-Tier YouTube Playback Fallback Chain (`IOS` Primary)**: Reordered `extract_youtube_excluding()` to **`IOS` (`20.10.4`) → `ANDROID` (`20.10.38`) → `ANDROID_VR` (`1.65.10`) → `VISIONOS` → `ytInitialPlayerResponse`**, fixing `LOGIN_REQUIRED` errors on major-label, Topic, and VEVO music tracks (live-verified `HTTP 206` playback).
+- **Client Exclusion, `expires_at` & Quality Profiles**: Added `?exclude=IOS,ANDROID` retry hook (`get_audio_stream_excluding`), `AudioStreamInfo.expires_at` (plus `X-Mediora-Expires-At` header on `/api/play`), and `?quality=low|medium|high` profiles.
+- **Complete YouTube Music Discovery APIs**:
+  - `GET /api/suggest?q=...&limit=10` — real-time autocomplete (`music/get_search_suggestions`).
+  - `GET /api/trending?gl=ID&limit=20` — regional trending songs (`FEmusic_explore`).
+  - `GET /api/radio?url=...&limit=25` — smart infinite queue (`RDAMVM<id>` / `playlistPanelVideoRenderer`).
+  - `GET /api/search?q=...&type=playlist` — community playlist search (strips `VL` prefix → clean `PL...` IDs).
+  - `GET /api/artist/profile?id=UC...` — full `ArtistProfile` with `name`, HD artwork, `description`, `subscribers`, `top_songs`, and `albums`.
+- **Synced Karaoke Lyrics (`LRCLIB` + Official `MPLYt_`)**: Added `fetch_lrclib_lyrics_ex()` with `(Official Video)`/`[MV]`/`[Lyrics]`/`- Topic` cleanup, `&duration=` matching, and `/api/search` fallback; added official YT Music `MPLYt_` lyrics (`musicDescriptionShelfRenderer`); added direct `GET /api/lyrics?artist=...&title=...&duration=...&format=lrc`. Fixed bare 11-char video ID handling in `get_lyrics_formatted()`.
+- **Official Native C-ABI Bridge (`src/bridge.mr`)**: Spawn-free 10-function JSON bridge tailored for FFI/JNI/Desktop consumers (e.g. Sonora), verified compiling to a `322 KB` shared library via `MORA_NATIVE_COMPILER=rust mora build --shared`.
+
 ## [0.6.2] - 2026-12-28
 
 ### Added & Improved

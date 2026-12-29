@@ -55,6 +55,17 @@ schema TrackSummary {
     is_live: bool
 }
 
+schema ArtistProfile {
+    id: str
+    name: str
+    description: str
+    subscribers: str
+    thumbnail: str
+    url: str
+    top_songs: list[TrackSummary]
+    albums: list[TrackSummary]
+}
+
 schema VideoInfo {
     id: str
     title: str

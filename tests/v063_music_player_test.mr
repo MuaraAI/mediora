@@ -1,0 +1,64 @@
+// v0.6.3 Music Player Upgrade tests (Apache-2.0)
+
+import "../src/lib.mr"
+
+test "v0.6.3 expire timestamp and quality profiles" {
+    assert_eq(extract_expire_timestamp("https://rr1.googlevideo.com/videoplayback?id=abc&expire=1798478213&itag=251"), 1798478213)
+    assert_eq(extract_expire_timestamp("https://rr1.googlevideo.com/videoplayback?expire=1799000000"), 1799000000)
+    assert_eq(extract_expire_timestamp("https://example.com/audio.mp3"), 0)
+    assert_eq(format_for_quality_profile("low"), "ba[abr<=75]/wa/ba/ba*/b")
+    assert_eq(format_for_quality_profile("medium"), "ba[abr<=135]/ba/ba*/b")
+    assert_eq(format_for_quality_profile("high"), "ba/ba*/b")
+}
+
+test "v0.6.3 ytmusic suggestions json parsing" {
+    let fake = "{\"contents\":[{\"searchSuggestionRenderer\":{\"navigationEndpoint\":{\"searchEndpoint\":{\"query\":\"tame impala\"}}}},{\"searchSuggestionRenderer\":{\"navigationEndpoint\":{\"searchEndpoint\":{\"query\":\"tame impala let it happen\"}}}},{\"searchSuggestionRenderer\":{\"navigationEndpoint\":{\"searchEndpoint\":{\"query\":\"tame impala\"}}}}]}"
+    let sugs = parse_ytmusic_suggestions_json(fake, 5)
+    assert_eq(len(sugs), 2)
+    assert_eq(sugs[0], "tame impala")
+    assert_eq(sugs[1], "tame impala let it happen")
+}
+
+test "v0.6.3 ytmusic radio queue parsing" {
+    let fake = "{\"playlistPanelVideoRenderer\":{\"title\":{\"runs\":[{\"text\":\"Let It Happen\"}]},\"longBylineText\":{\"runs\":[{\"text\":\"Tame Impala\"},{\"text\":\" • \"},{\"text\":\"Currents\"},{\"text\":\" • \"},{\"text\":\"2015\"}]},\"lengthText\":{\"runs\":[{\"text\":\"7:48\"}]},\"thumbnail\":{\"thumbnails\":[{\"url\":\"https://yt3.googleusercontent.com/abc=w120-h120-l90-rj\"}]},\"videoId\":\"NMRhx71bGo4\",\"menu\":{}}}"
+    let tracks = parse_ytmusic_radio_json(fake, 10)
+    assert_eq(len(tracks), 1)
+    assert_eq(tracks[0].id, "NMRhx71bGo4")
+    assert_eq(tracks[0].title, "Let It Happen")
+    assert_eq(tracks[0].artist, "Tame Impala")
+    assert_eq(tracks[0].album, "Currents")
+    assert_eq(tracks[0].duration, 468.0)
+    assert_eq(tracks[0].thumbnail, "https://yt3.googleusercontent.com/abc=w544-h544-l90-rj")
+}
+
+test "v0.6.3 ytmusic official lyrics browse id and shelf parsing" {
+    let fake_next = "{\"tabs\":[{\"tabRenderer\":{\"title\":\"Lyrics\",\"endpoint\":{\"browseEndpoint\":{\"browseId\":\"MPLYt_AjwAqo5hI0U-1\"}}}}]}"
+    assert_eq(parse_ytmusic_lyrics_browse_id(fake_next), "MPLYt_AjwAqo5hI0U-1")
+
+    let fake_browse = "{\"musicDescriptionShelfRenderer\":{\"description\":{\"runs\":[{\"text\":\"Line 1\\nLine 2 \\\"quoted\\\"\"}]}}}"
+    assert_eq(parse_ytmusic_official_lyrics_json(fake_browse), "Line 1\nLine 2 \"quoted\"")
+}
+
+test "v0.6.3 ytmusic playlist search strips VL prefix" {
+    let fake_pl = "{\"musicResponsiveListItemRenderer\":{\"flexColumns\":[{\"text\":\"Lofi Chill\"},{\"text\":\"Mimi\"},{\"text\":\"139K views\"}],\"menu\":{},\"browseId\":\"VLPLXIclLvfETS3AgCnZg4N6QqHu_T27XKIq\"}}"
+    let pls = parse_ytmusic_browse_json(fake_pl, 5, "playlist")
+    assert_eq(len(pls), 1)
+    assert_eq(pls[0].id, "PLXIclLvfETS3AgCnZg4N6QqHu_T27XKIq")
+    assert_eq(pls[0].title, "Lofi Chill")
+    assert_eq(pls[0].artist, "Mimi")
+    assert_eq(pls[0].url, "https://music.youtube.com/playlist?list=PLXIclLvfETS3AgCnZg4N6QqHu_T27XKIq")
+}
+
+test "v0.6.3 ytmusic artist profile and lrclib param encoding" {
+    let fake_profile = "{\"musicImmersiveHeaderRenderer\":{\"title\":{\"runs\":[{\"text\":\"Tame Impala\"}]},\"thumbnail\":{\"url\":\"https://yt3.googleusercontent.com/art=w120-h120-l90-rj\"},\"contents\":[]}," +
+        "\"musicResponsiveListItemRenderer\":{\"flexColumns\":[{\"text\":\"Loser\"},{\"text\":\"Tame Impala\"},{\"text\":\"3:20\"}],\"menu\":{},\"playlistItemData\":{\"videoId\":\"GQgL-Dk9sq0\"}}," +
+        "\"musicTwoRowItemRenderer\":{\"title\":{\"runs\":[{\"text\":\"Currents\"}]},\"navigationEndpoint\":{\"browseEndpoint\":{\"browseId\":\"MPREb_AjwAqo5hI0U\"}},\"menu\":{}}}"
+    let prof = parse_ytmusic_artist_profile_json(fake_profile, "UCGz-eguN8tcic5kUG4s1ZgA", 10, 10)
+    assert_eq(prof.name, "Tame Impala")
+    assert_eq(len(prof.top_songs), 1)
+    assert_eq(prof.top_songs[0].id, "GQgL-Dk9sq0")
+    assert_eq(len(prof.albums), 1)
+    assert_eq(prof.albums[0].id, "MPREb_AjwAqo5hI0U")
+    assert_eq(prof.albums[0].title, "Currents")
+    assert_eq(encode_lrclib_param("Let It Happen & More"), "Let%20It%20Happen%20%26%20More")
+}
